@@ -1,28 +1,23 @@
-
   <!DOCTYPE html>
   <html lang="en">
     <head>
       <meta charset="UTF-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       <title>Portfolio</title>
       <meta name="theme-color" content="#030301" />
+      <meta name="color-scheme" content="dark" />
+      <style>html, body { height: 100%; margin: 0; background: #030301; } #root { height: 100%; }</style>
+
+      <!-- Satoshi: fetched in parallel with the app (was a chained @import inside the CSS bundle) -->
       <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
       <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin />
-      <style>html, body { height: 100%; margin: 0; background: #030301; } #root { height: 100%; }</style>
-      
-      <!-- Preconnect and DNS Prefetch resource hints for fast external transitions -->
-      <link rel="preconnect" href="https://www.linkedin.com" crossorigin />
-      <link rel="preconnect" href="https://www.instagram.com" crossorigin />
-      <link rel="preconnect" href="https://www.behance.net" crossorigin />
-      <link rel="preconnect" href="https://www.notion.so" crossorigin />
-      <link rel="preconnect" href="https://app.notion.com" crossorigin />
-      <link rel="preconnect" href="https://awesomaa1.notion.site" crossorigin />
+      <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@900,700,500,400&display=swap" />
 
+      <!-- outbound links: resolve DNS early, but don't open six TLS connections during the intro -->
       <link rel="dns-prefetch" href="https://www.linkedin.com" />
       <link rel="dns-prefetch" href="https://www.instagram.com" />
       <link rel="dns-prefetch" href="https://www.behance.net" />
       <link rel="dns-prefetch" href="https://www.notion.so" />
-      <link rel="dns-prefetch" href="https://app.notion.com" />
       <link rel="dns-prefetch" href="https://awesomaa1.notion.site" />
     </head>
 
@@ -31,4 +26,3 @@
       <script type="module" src="/src/main.tsx"></script>
     </body>
   </html>
-  

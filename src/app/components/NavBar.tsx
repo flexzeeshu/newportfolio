@@ -1,37 +1,56 @@
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
-import { scroller, sectionOffsets } from "../../lib/scroller";
+import { scroller } from "../../lib/scroller";
+import { EASE_OUT } from "../../lib/motion";
+import { NAV_TARGETS, navAt, sectionEl, sectionY, toneAt, type NavId, type Tone } from "../../lib/sections";
 
-type Section = "index" | "about" | "work" | "contact";
-
-const LINKS: { id: Section; label: string }[] = [
+const LINKS: { id: NavId; label: string }[] = [
   { id: "index", label: "Index" },
   { id: "about", label: "About" },
   { id: "work", label: "Work" },
   { id: "contact", label: "Contact" },
 ];
 
-const EASE_OUT = [0.16, 1, 0.3, 1] as const;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const frames = (n: number) =>
+  new Promise<void>((r) => {
+    const step = () => (--n <= 0 ? r() : requestAnimationFrame(step));
+    requestAnimationFrame(step);
+  });
 
+/** Decode every image in an element (so a reveal never shows a half-decoded frame). */
+const decodeIn = (el: Element | null) =>
+  Promise.all([...(el?.querySelectorAll("img") ?? [])].map((i) => i.decode?.().catch(() => {})));
+
+const VEIL_IN = 0.3;
+const VEIL_OUT = 0.7;
+
+/*
+ * The nav used to sit on `mix-blend-difference`, which makes the compositor
+ * re-blend the whole viewport under it every frame and turns illegible over
+ * mid-grey frames. Now it reads the tone under its row from the scroll map
+ * and swaps ink with a short colour transition (a few glyphs repaint, nothing
+ * else).
+ */
 export function NavBar({ ready = true }: { ready?: boolean }) {
-  const [active, setActive] = useState<Section>("index");
+  const [active, setActive] = useState<NavId>("index");
   const [hidden, setHidden] = useState(false);
+  const [tone, setTone] = useState<Tone>("dark");
   const [veil, setVeil] = useState(false);
   const busy = useRef(false);
+  const navRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let raf = 0;
     const update = () => {
       raf = 0;
-      const o = sectionOffsets();
       const y = window.scrollY;
-      const t = 100;
-      setActive(
-        y < o.about - t ? "index" : y < o.work - t ? "about" : y < o.contact - t ? "work" : "contact"
-      );
-      // tuck away for the final contact frames (white background + its own footer)
-      setHidden(y >= o.contact + 0.5 * 3 * window.innerHeight);
+      const row = (navRef.current?.offsetHeight ?? 80) / 2;
+      setActive(navAt(y));
+      setTone(toneAt(y, row));
+      // tuck away for the final contact frame (it carries its own footer nav)
+      setHidden(y >= sectionY("contact", 0.42));
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update);
@@ -46,36 +65,33 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
     };
   }, []);
 
-  const go = (target: Section) => {
+  const go = async (target: NavId) => {
     if (busy.current) return;
     busy.current = true;
-    setVeil(true); // brief dip to black so long jumps never show the scroll
-
-    window.setTimeout(() => {
-      const o = sectionOffsets();
-      const y =
-        target === "index"
-          ? o.hero
-          : target === "about"
-            ? o.about + 2.7 * window.innerHeight
-            : target === "work"
-              ? o.work
-              : o.contact;
-      scroller.scrollTo(y, { immediate: true });
-      if (target === "index") scroller.returnToHero();
-      setVeil(false);
-      window.setTimeout(() => (busy.current = false), 120);
-    }, 320);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // dip to black so a long jump never shows the page racing past
+    setVeil(true);
+    await wait(reduce ? 0 : VEIL_IN * 1000);
+    const [id, p] = NAV_TARGETS[target];
+    scroller.scrollTo(sectionY(id, p), { immediate: true });
+    if (target === "index") scroller.returnToHero();
+    // reveal a finished frame: destination images decoded, two frames painted
+    await Promise.race([decodeIn(sectionEl(id)), wait(450)]);
+    await frames(2);
+    setVeil(false);
+    busy.current = false;
   };
 
-  // lets other components (e.g. the footer) reuse the same veil + jump
+  // lets other components (the footer) reuse the same veil + jump
   const goRef = useRef(go);
   goRef.current = go;
   useEffect(() => {
-    const onNav = (e: Event) => goRef.current((e as CustomEvent<Section>).detail);
+    const onNav = (e: Event) => goRef.current((e as CustomEvent<NavId>).detail);
     window.addEventListener("portfolio:navigate", onNav);
     return () => window.removeEventListener("portfolio:navigate", onNav);
   }, []);
+
+  const shown = ready && !hidden;
 
   return (
     <>
@@ -84,29 +100,30 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
         className="pointer-events-none fixed inset-0 z-[100] bg-[#030301]"
         initial={false}
         animate={{ opacity: veil ? 1 : 0 }}
-        transition={{ duration: 0.32, ease: "easeInOut" }}
+        transition={{ duration: veil ? VEIL_IN : VEIL_OUT, ease: EASE_OUT }}
       />
 
       <motion.nav
+        ref={navRef}
         aria-label="Primary"
+        data-tone={tone}
         initial={{ opacity: 0, transform: "translateY(-16px)" }}
-        animate={{
-          opacity: ready && !hidden ? 1 : 0,
-          transform: ready && !hidden ? "translateY(0px)" : "translateY(-24px)",
-        }}
-        transition={{ duration: ready && !hidden ? 0.9 : 0.5, ease: EASE_OUT, delay: ready && !hidden ? 0.5 : 0 }}
-        aria-hidden={!ready || hidden}
+        animate={{ opacity: shown ? 1 : 0, transform: shown ? "translateY(0px)" : "translateY(-20px)" }}
+        transition={{ duration: shown ? 0.9 : 0.35, ease: EASE_OUT, delay: shown && active === "index" ? 0.5 : 0 }}
+        aria-hidden={!shown}
+        // React 18 has no `inert` prop; the attribute keeps hidden links out of the tab order
+        {...(!shown ? { inert: "" } : {})}
         className={cn(
-          "pointer-events-none fixed left-0 top-0 z-50 w-full mix-blend-difference",
-          (!ready || hidden) && "[&_button]:!pointer-events-none"
+          "pointer-events-none fixed left-0 top-0 z-50 w-full transition-colors duration-300 ease-out",
+          tone === "light" ? "text-[#030301]" : "text-[#fffff9]"
         )}
       >
-        <div className="mx-auto flex w-full max-w-[1920px] items-center justify-between px-[clamp(20px,3.125vw,60px)] py-[clamp(20px,2.5vw,48px)]">
+        <div className="mx-auto flex w-full max-w-[1920px] items-center justify-between pb-[clamp(16px,2vw,40px)] pl-[max(clamp(20px,3.125vw,60px),env(safe-area-inset-left))] pr-[max(clamp(20px,3.125vw,60px),env(safe-area-inset-right))] pt-[max(clamp(18px,2.5vw,48px),calc(env(safe-area-inset-top)+10px))]">
           <button
             type="button"
             aria-label="Back to top"
             onClick={() => go("index")}
-            className="pointer-events-auto flex h-[clamp(26px,2.35vw,45px)] shrink-0 items-center text-[#fffff9] transition-transform duration-200 ease-out active:scale-95 hover:scale-105"
+            className="nav-hit pointer-events-auto flex h-[clamp(26px,2.35vw,45px)] shrink-0 items-center rounded-sm transition-transform duration-200 ease-out hover:scale-[1.04] active:scale-95"
           >
             <svg viewBox="0 0 89 45" fill="none" xmlns="http://www.w3.org/2000/svg" className="h-full w-auto">
               <g clipPath="url(#nav_logo_clip)">
@@ -122,7 +139,7 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
             </svg>
           </button>
 
-          <ul className="pointer-events-auto flex items-center gap-[clamp(14px,4.2vw,80px)] font-['Satoshi',sans-serif] text-[clamp(11px,0.85vw,16px)] font-black uppercase tracking-wider text-[#fffff9] max-sm:text-[11px]">
+          <ul className="pointer-events-auto flex items-center gap-[clamp(16px,4.2vw,80px)] font-['Satoshi',sans-serif] text-[clamp(11px,0.85vw,16px)] font-black uppercase tracking-wider">
             {LINKS.map(({ id, label }) => {
               const on = active === id;
               return (
@@ -132,17 +149,17 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
                     onClick={() => go(id)}
                     aria-current={on ? "page" : undefined}
                     className={cn(
-                      "group relative block py-2 transition-opacity duration-200 ease-out hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none",
+                      "nav-hit group relative block rounded-sm py-2 transition-opacity duration-200 ease-out hover:opacity-100",
                       on ? "opacity-100" : "opacity-55"
                     )}
                   >
                     {label}
-                    {/* active marker: transform-only so it costs nothing */}
+                    {/* active marker: transform-only; previews at a third on hover */}
                     <span
                       aria-hidden
                       className={cn(
                         "absolute inset-x-0 bottom-0.5 h-px origin-left bg-current transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]",
-                        on ? "scale-x-100" : "scale-x-0"
+                        on ? "scale-x-100" : "scale-x-0 group-hover:scale-x-[0.35]"
                       )}
                     />
                   </button>

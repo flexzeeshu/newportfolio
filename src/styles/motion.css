@@ -1,9 +1,11 @@
-/* Global scroll / motion hygiene */
+/* Global scroll / motion / touch hygiene */
 html {
   background: #030301;
   overscroll-behavior-y: none;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* the grey tap flash is the loudest "this is a website" tell on phones */
+  -webkit-tap-highlight-color: transparent;
 }
 body {
   overflow-x: clip;
@@ -15,9 +17,79 @@ img {
   -webkit-user-drag: none;
 }
 
+/* no double-tap-zoom wait on controls; long-press doesn't select their labels */
+a,
+button {
+  touch-action: manipulation;
+}
+button {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* one visible focus style for keyboard users, nothing for mouse/touch */
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+/* 44px touch target around small nav controls without changing their layout */
+.nav-hit::before {
+  content: "";
+  position: absolute;
+  inset: 50% -8px auto;
+  height: 44px;
+  min-height: 100%;
+  transform: translateY(-50%);
+}
+.nav-hit {
+  position: relative;
+}
+
+/* press feedback for big touch targets (CTA, cards): instant down, eased up */
+.press {
+  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.press:active {
+  transform: scale(0.97);
+  transition-duration: 80ms;
+}
+
+/* underline that draws in from the left on hover / focus (transform only) */
+.draw-line {
+  position: relative;
+}
+.draw-line::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.08em;
+  height: max(1px, 0.06em);
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: right center;
+  transition: transform 420ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .draw-line:hover::after {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+}
+.draw-line:focus-visible::after {
+  transform: scaleX(1);
+  transform-origin: left center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html.lenis,
   html.lenis body {
     scroll-behavior: auto;
+  }
+  .press,
+  .draw-line::after {
+    transition-duration: 0ms;
   }
 }

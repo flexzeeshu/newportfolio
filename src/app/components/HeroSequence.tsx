@@ -1,26 +1,25 @@
 import { motion, animate, useTransform, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSectionProgress } from "../../lib/hooks";
+import type { SectionTimeline } from "../../lib/hooks";
 import { scroller } from "../../lib/scroller";
+import { EASE, EASE_OUT } from "../../lib/motion";
+import { Section } from "./Stage";
 import imgHero from "figma:asset/f86da7fd626a01ceb96b847d0ceddf1eb065f3fd.webp";
 
 /* ════════════════════════════════════════════════════════════════════
  * HERO
  *
  * The portrait "opens up" in three beats — small landscape window →
- * tall portrait slit → full bleed — exactly like the Figma prototype,
- * but built only from compositor-friendly properties:
+ * tall portrait slit → full bleed — built only from compositor-friendly
+ * properties:
  *
  *   • the window is a `clip-path: inset()` on a full-size layer
  *   • the photo inside is scaled with `transform`
  *
- * The old version animated `width` / `height` of a 5 MB image, which
- * forced layout + a full re-raster of the picture on every frame.
- * Nothing in here touches layout while animating.
+ * Scrolling away: the copy lifts out within the first half-screen (the
+ * page answers the very first wheel tick), the photo keeps a slow push-in,
+ * and "Who I am" slides over it (see Section).
  * ════════════════════════════════════════════════════════════════════ */
-
-const EASE = [0.65, 0.03, 0.33, 0.97] as const; // Figma "smart animate" curve
-const EASE_OUT = [0.16, 1, 0.3, 1] as const; // expo-ish ease-out for text
 
 // natural size of the optimized hero photo
 const NAT_W = 2560;
@@ -79,9 +78,8 @@ const paraVariants = {
   },
 };
 
-export function HeroSequence({ play }: { play: boolean }) {
+function HeroStage({ t, play }: { t: SectionTimeline; play: boolean }) {
   const reduce = useReducedMotion();
-  const containerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
@@ -92,13 +90,10 @@ export function HeroSequence({ play }: { play: boolean }) {
   const running = useRef<{ stop: () => void }[]>([]);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  const scrollYProgress = useSectionProgress(containerRef, "full");
-
   // Scroll-linked exit (transform + opacity only)
-  const photoScale = useTransform(scrollYProgress, [0, 1], [1, 1.12]);
-  const photoOpacity = useTransform(scrollYProgress, [0.8, 1], [1, 0]);
-  const textOpacity = useTransform(scrollYProgress, [0.35, 0.65], [1, 0]);
-  const textY = useTransform(scrollYProgress, [0.35, 0.65], [0, -48]);
+  const photoScale = useTransform(t.progress, [0, 1], [1, reduce ? 1 : 1.08]);
+  const textOpacity = useTransform(t.progress, [0, 0.6], [1, 0]);
+  const textY = useTransform(t.progress, [0, 0.6], [0, reduce ? 0 : -48]);
 
   // Decode the photo while the title sequence is still playing, so the reveal
   // never waits on (or janks from) image decoding.
@@ -121,6 +116,12 @@ export function HeroSequence({ play }: { play: boolean }) {
     timers.current = [];
   }, []);
 
+  /** Promote the reveal layers only while they move; two full-screen textures freed afterwards. */
+  const layers = (on: boolean) => {
+    if (frameRef.current) frameRef.current.style.willChange = on ? "clip-path, opacity" : "auto";
+    if (imgRef.current) imgRef.current.style.willChange = on ? "transform" : "auto";
+  };
+
   const run = useCallback(
     (from: 0 | 2) => {
       const frame = frameRef.current;
@@ -130,6 +131,7 @@ export function HeroSequence({ play }: { play: boolean }) {
 
       const g = buildFrames();
       const track = (a: { stop: () => void }) => running.current.push(a);
+      const settle = (ms: number) => timers.current.push(setTimeout(() => layers(false), ms));
 
       if (reduce) {
         frame.style.clipPath = g.clip[3];
@@ -140,6 +142,7 @@ export function HeroSequence({ play }: { play: boolean }) {
         return;
       }
 
+      layers(true);
       if (from === 0) {
         const times = [0, D1 / TOTAL, (D1 + D2) / TOTAL, 1];
         track(
@@ -163,8 +166,9 @@ export function HeroSequence({ play }: { play: boolean }) {
             { duration: TOTAL, times: [0, (D1 + D2) / TOTAL, 1], ease: EASE }
           )
         );
-        // copy lands while the window is still opening — never after it
-        timers.current.push(setTimeout(() => setTextIn(true), (D1 + D2 + 0.15) * 1000));
+        // copy starts once the window is ~80% open, so it lands as the photo settles
+        timers.current.push(setTimeout(() => setTextIn(true), (D1 + D2 + D3 * 0.8) * 1000));
+        settle(TOTAL * 1000 + 100);
       } else {
         track(animate(frame, { clipPath: [g.clip[2], g.clip[3]] }, { duration: D3, ease: EASE }));
         track(
@@ -175,7 +179,8 @@ export function HeroSequence({ play }: { play: boolean }) {
           )
         );
         track(animate(scrim, { opacity: [0, 1] }, { duration: D3, ease: EASE }));
-        timers.current.push(setTimeout(() => setTextIn(true), 450));
+        timers.current.push(setTimeout(() => setTextIn(true), D3 * 0.8 * 1000));
+        settle(D3 * 1000 + 100);
       }
     },
     [reduce]
@@ -212,77 +217,78 @@ export function HeroSequence({ play }: { play: boolean }) {
   }, [run, stopAll]);
 
   return (
-    <div ref={containerRef} className="relative h-[250vh] bg-[#030301]">
-      <div className="sticky top-0 h-screen w-full overflow-hidden">
-        {/* Photo layer */}
-        <motion.div
-          className="absolute inset-0 z-20"
-          style={{ scale: photoScale, opacity: photoOpacity, willChange: "transform, opacity" }}
+    <>
+      {/* Photo layer */}
+      <motion.div className="absolute inset-0 z-20" style={{ scale: photoScale, willChange: "transform" }}>
+        <div
+          ref={frameRef}
+          className="absolute inset-0 overflow-hidden"
+          style={{ opacity: 0, clipPath: "inset(50% 50% 50% 50%)" }}
         >
-          <div
-            ref={frameRef}
-            className="absolute inset-0 overflow-hidden"
-            style={{ opacity: 0, clipPath: "inset(50% 50% 50% 50%)", willChange: "clip-path, opacity" }}
-          >
-            <div className="absolute inset-0 flex items-center justify-center">
-              <img
-                ref={imgRef}
-                src={imgHero}
-                alt="Portrait of the designer"
-                width={NAT_W}
-                height={NAT_H}
-                decoding="async"
-                {...({ fetchpriority: "high" } as Record<string, string>)}
-                draggable={false}
-                className="pointer-events-none max-w-none flex-none select-none"
-                style={{
-                  // always at least cover-size for the viewport; scaled down by the reveal
-                  width: `max(100vw, calc(100vh * ${NAT_W / NAT_H}))`,
-                  height: "auto",
-                  transform: "scale(0.1)",
-                  willChange: "transform",
-                }}
-              />
-            </div>
-            {/* readability scrim: soft wash everywhere + deeper at the bottom on small screens */}
-            <div ref={scrimRef} className="absolute inset-0" style={{ opacity: 0 }}>
-              <div className="absolute inset-0 bg-black/20" />
-              <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/70 to-transparent lg:hidden" />
-              <div className="absolute inset-x-0 top-0 h-1/4 bg-gradient-to-b from-black/50 to-transparent lg:hidden" />
-            </div>
+          {/* absolute + translate centring: flex "center" falls back to start when the photo overflows */}
+          <img
+            ref={imgRef}
+            src={imgHero}
+            alt="Portrait of the designer"
+            width={NAT_W}
+            height={NAT_H}
+            decoding="async"
+            {...({ fetchpriority: "high" } as Record<string, string>)}
+            draggable={false}
+            className="pointer-events-none absolute left-1/2 top-1/2 max-w-none -translate-x-1/2 -translate-y-1/2 select-none"
+            style={{
+              // always at least cover-size for the viewport; scaled down by the reveal
+              width: `max(100%, calc(100vh * ${NAT_W / NAT_H}))`,
+              height: "auto",
+              transform: "scale(0.1)",
+            }}
+          />
+          {/* readability scrim: soft wash everywhere + deeper at the bottom on small screens */}
+          <div ref={scrimRef} className="absolute inset-0" style={{ opacity: 0 }}>
+            <div className="absolute inset-0 bg-black/20" />
+            <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/70 to-transparent lg:hidden" />
+            <div className="absolute inset-x-0 top-0 h-1/4 bg-gradient-to-b from-black/50 to-transparent lg:hidden" />
           </div>
-        </motion.div>
+        </div>
+      </motion.div>
 
-        {/* Copy */}
-        <motion.div
-          className="pointer-events-none absolute inset-0 z-30 mx-auto flex w-full max-w-[1920px] flex-col justify-end gap-6 px-[clamp(20px,3.125vw,60px)] pb-[calc(11svh+env(safe-area-inset-bottom))] lg:flex-row lg:items-center lg:justify-between lg:pb-[2vh]"
-          style={{ opacity: textOpacity, y: textY }}
-          initial={false}
-          animate={textIn ? "in" : "out"}
+      {/* Copy — laid out in the *small* viewport, so a phone's URL bar never covers it */}
+      <motion.div
+        className="pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex h-[100svh] w-full max-w-[1920px] flex-col justify-end gap-6 pb-[calc(9svh+env(safe-area-inset-bottom))] pl-[max(clamp(20px,3.125vw,60px),env(safe-area-inset-left))] pr-[max(clamp(20px,3.125vw,60px),env(safe-area-inset-right))] lg:flex-row lg:items-center lg:justify-between lg:pb-[2vh]"
+        style={{ opacity: textOpacity, y: textY }}
+        initial={false}
+        animate={textIn ? "in" : "out"}
+      >
+        <h1 className="font-['Satoshi',sans-serif] text-[clamp(42px,min(11.5vw,9svh),104px)] font-black capitalize leading-[1.1] tracking-[-0.04em] text-[#fffff9] lg:text-[clamp(44px,5.2vw,104px)] lg:tracking-[-0.02em]">
+          {[
+            ["Less ", "noise."],
+            ["More ", "impact."],
+          ].map(([a, b], i) => (
+            <span key={a} className="block overflow-hidden py-[0.05em] -my-[0.05em]">
+              <motion.span custom={i} variants={lineVariants} className="block whitespace-nowrap">
+                <span>{a}</span>
+                <span className="text-white/45 lg:text-[#2c2c2c]">{b}</span>
+              </motion.span>
+            </span>
+          ))}
+        </h1>
+
+        <motion.p
+          variants={paraVariants}
+          className="max-w-[34ch] font-['Satoshi',sans-serif] text-[clamp(18px,min(4.6vw,3.4svh),30px)] leading-[1.25] tracking-tight text-[#fffff9] text-pretty lg:w-[calc(50vw-310px)] lg:max-w-[588px] lg:text-[clamp(18px,2.2vw,44px)] lg:leading-[1.2]"
         >
-          <h1 className="font-['Satoshi',sans-serif] text-[clamp(42px,11.5vw,104px)] font-black capitalize leading-[1.1] tracking-[-0.04em] text-[#fffff9] lg:text-[clamp(44px,5.2vw,104px)] lg:tracking-[-0.02em]">
-            {[
-              ["Less ", "noise."],
-              ["More ", "impact."],
-            ].map(([a, b], i) => (
-              <span key={a} className="block overflow-hidden py-[0.05em] -my-[0.05em]">
-                <motion.span custom={i} variants={lineVariants} className="block whitespace-nowrap">
-                  <span>{a}</span>
-                  <span className="text-white/45 lg:text-[#2c2c2c]">{b}</span>
-                </motion.span>
-              </span>
-            ))}
-          </h1>
+          I Design products and brands that feel clear, human, and{" "}
+          <span className="font-bold">hard to forget.</span>
+        </motion.p>
+      </motion.div>
+    </>
+  );
+}
 
-          <motion.p
-            variants={paraVariants}
-            className="max-w-[34ch] font-['Satoshi',sans-serif] text-[clamp(18px,4.6vw,30px)] leading-[1.25] tracking-tight text-[#fffff9] text-pretty lg:w-[calc(50vw-310px)] lg:max-w-[588px] lg:text-[clamp(18px,2.2vw,44px)] lg:leading-[1.2]"
-          >
-            I Design products and brands that feel clear, human, and{" "}
-            <span className="font-bold">hard to forget.</span>
-          </motion.p>
-        </motion.div>
-      </div>
-    </div>
+export function HeroSequence({ play }: { play: boolean }) {
+  return (
+    <Section id="hero" className="bg-[#030301]">
+      {(t) => <HeroStage t={t} play={play} />}
+    </Section>
   );
 }

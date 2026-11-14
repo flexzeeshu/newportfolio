@@ -1,32 +1,29 @@
-import { motion, useTransform, MotionValue } from "motion/react";
-import { useRef } from "react";
-import { STAGE_H, STAGE_W, useIsCompact, useStageScale, useSectionProgress } from "../../lib/hooks";
-import imgProduct from "../../assets/c314dff86913a468ac7cecdb702b315300774c94.webp";
-import imgUx from "../../assets/1f3e386a526d23fc84625a112358fd435c6e91b4.webp";
-import imgBrand from "../../assets/ebf77fc580b09f4bb0a5b434aea87438d7e208b3.webp";
-import imgGrow from "../../assets/08fc2c4c6e1503541f2242105753c9f936ba26d4.webp";
+import { motion, type MotionValue } from "motion/react";
+import { useIsCompact, useStageScale, useViewport, type SectionTimeline } from "../../lib/hooks";
+import { useScene, useScrub, usePromote } from "../../lib/motion";
+import { EXPERTISE_MEDIA } from "../../lib/media";
+import { Curtain, Section, StageCanvas } from "./Stage";
 
 /* ════════════════════════════════════════════════════════════════════
  * EXPERTISE
  *
- * Before: font-size, letter-spacing, font-weight, left, top and `color`
- * were all scroll-driven (layout + paint on every frame) and a
- * setState toggled `display` mid-scroll.
- * Now: the headline is scaled with `transform` (font-size and tracking are
- * proportional in the design, so scaling is pixel-identical apart from the
- * weight swap, which is dropped), positions are translates, and the active
- * skill is highlighted with opacity.
+ *  -1 → 0  the headline slides in from both sides while this page covers
+ *          "Who I am" (no blank screen at the seam)
+ *  0.04    a #0c0c0c curtain rises; the headline inverts exactly at its
+ *          edge (a crossfade went through an unreadable grey frame)
+ *  0.12    headline shrinks into a label, the skills rise, image + copy in
+ *  0.20 …  one beat per skill: the active row steps forward, the film
+ *          strip advances, the one-liner swaps (old out, then new in)
+ *
+ * The headline's 900→700 weight swap is not restored: weight can't be
+ * tweened without layout, a crossfade of two weights double-exposes, and
+ * at label size Satoshi Black matches the other section titles.
  * ════════════════════════════════════════════════════════════════════ */
 
 type P = MotionValue<number>;
 
 const SKILLS = ["Product design", "UX Strategy", "Brand & Visual Identity", "Growth-Focused Design"];
-const IMAGES = [
-  { src: imgProduct, alt: "Product Design" },
-  { src: imgUx, alt: "UX Strategy" },
-  { src: imgBrand, alt: "Brand & Visual Identity" },
-  { src: imgGrow, alt: "Growth-Focused Design" },
-];
+const ALTS = SKILLS;
 const COPY = [
   "Making products feel intuitive before they need explaining.",
   "Fixing friction, confusion, and “what the hell am I supposed to click?”",
@@ -34,196 +31,236 @@ const COPY = [
   "Design decisions built to grab attention, shape behavior, and actually move things forward.",
 ];
 
-const DIM = 0.686; // #aeaeae on near-black ≈ white @ 68.6%
+const CURTAIN: [number, number] = [0.04, 0.12];
+const SHRINK = [0.12, 0.22];
+const BODY = [0.17, 0.24];
+// a skill becomes active over [T, T + STEP]
+const T = [0.2, 0.42, 0.6, 0.78];
+const STEP = 0.07;
+const DIM = 0.42;
 
-/** active skill → opacity (replaces the old #aeaeae → #fff color tween) */
-function useSkillOpacities(p: P) {
-  const a = [DIM, 1, 1, DIM];
-  const s1 = useTransform(p, [0.35, 0.45, 0.53, 0.58], a);
-  const s2 = useTransform(p, [0.53, 0.58, 0.62, 0.67], a);
-  const s3 = useTransform(p, [0.67, 0.72, 0.78, 0.83], a);
-  const s4 = useTransform(p, [0.8, 0.85, 1.0], [DIM, 1, 1]);
-  return [s1, s2, s3, s4];
+/* ───────────────────────── shared beats ───────────────────────── */
+
+function useSkill(s: P, k: number, shift: number) {
+  const on = [T[k], T[k] + STEP];
+  const keys = k < 3 ? [...on, T[k + 1], T[k + 1] + STEP] : on;
+  const vals = k < 3 ? [0, 1, 1, 0] : [0, 1];
+  const opacity = useScrub(s, keys, vals.map((v) => DIM + (1 - DIM) * v));
+  const x = useScrub(s, keys, vals.map((v) => v * shift));
+  return { opacity, x };
 }
 
-const SKILL_CLASS =
-  "capitalize font-['Satoshi',sans-serif] font-bold leading-[1.1] whitespace-nowrap text-white";
-
-/* ───────────────────────── Desktop stage ───────────────────────── */
-
-function ExpertiseStage({ p }: { p: P }) {
-  const scale = useStageScale("contain");
-  const skillOpacity = useSkillOpacities(p);
-
-  const dark = useTransform(p, [0.15, 0.25], [0, 1]);
-
-  // Headline — one scale from 132px → 48px (0.3636), positions are translates
-  const titleScale = useTransform(p, [0.25, 0.35], [1, 48 / 132]);
-  const leftX = useTransform(p, [0.0, 0.15, 0.25, 0.35], [-153, 1067, 1067, 1278]);
-  const rightX = useTransform(p, [0.0, 0.15, 0.25, 0.35], [2071, 1090, 1090, 1295]);
-  const leftY = useTransform(p, [0.15, 0.25, 0.35], [462, 462, 378]);
-  const rightY = useTransform(p, [0.15, 0.25, 0.35], [467, 467, 383]);
-  const leftColor = useTransform(p, [0.15, 0.25], ["#2c2c2c", "#aeaeae"]);
-
-  const skillsY = useTransform(p, [0.25, 0.35], [1191, 466]);
-
-  const contentOpacity = useTransform(p, [0.0, 0.35, 0.45], [0, 0, 1]);
-  const filmY = useTransform(p, [0.0, 0.35, 0.5, 0.6, 0.7, 0.85], [0, 0, 0, -417, -834, -1251]);
-  const copyY = useTransform(p, [0.0, 0.35, 0.5, 0.6, 0.7, 0.85], [72, 72, 0, -96, -192, -288]);
-
-  const title =
-    "absolute left-0 top-0 capitalize font-['Satoshi',sans-serif] font-black text-[132px] leading-[1.1] tracking-[-0.02em] whitespace-nowrap";
-
+function Skill({ s, k, shift, className }: { s: P; k: number; shift: number; className: string }) {
+  const style = useSkill(s, k, shift);
   return (
-    <>
-      <motion.div className="absolute inset-0 z-0 bg-[#0c0c0c]" style={{ opacity: dark }} />
-      <div
-        className="relative shrink-0 select-none overflow-hidden"
-        style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})`, transformOrigin: "center center" }}
-      >
-        {/* Headline */}
-        <div className="pointer-events-none absolute inset-0 z-20">
-          <motion.p
-            className={`${title} -translate-x-full text-right`}
-            style={{ x: leftX, y: leftY, scale: titleScale, color: leftColor, transformOrigin: "100% 0" }}
-          >
-            The stuff I'm
-          </motion.p>
-          <motion.p
-            className={`${title} text-[#aeaeae]`}
-            style={{ x: rightX, y: rightY, scale: titleScale, transformOrigin: "0 0" }}
-          >
-            good at.
-          </motion.p>
-        </div>
-
-        {/* Skills */}
-        <motion.div className="absolute left-[1005.98px] top-0 z-20 flex flex-col gap-5" style={{ y: skillsY }}>
-          {SKILLS.map((s, i) => (
-            <motion.p key={s} className={`${SKILL_CLASS} text-[64px] tracking-[-1.28px]`} style={{ opacity: skillOpacity[i] }}>
-              {s}
-            </motion.p>
-          ))}
-        </motion.div>
-
-        {/* Image filmstrip + copy */}
-        <motion.div className="absolute left-[247px] top-[407px] z-20 w-[593px]" style={{ opacity: contentOpacity }}>
-          <div className="relative h-[417px] w-[593px] overflow-hidden rounded-lg">
-            <motion.div className="absolute left-0 top-0 flex w-[593px] flex-col" style={{ y: filmY, willChange: "transform" }}>
-              {IMAGES.map((im) => (
-                <div key={im.alt} className="relative h-[417px] w-[593px] shrink-0 bg-[#d9d9d9]">
-                  <img src={im.src} alt={im.alt} className="absolute inset-0 h-full w-full object-cover" decoding="async" draggable={false} />
-                </div>
-              ))}
-            </motion.div>
-          </div>
-          <div className="relative mt-[28px] h-[70px] w-[593px] overflow-hidden font-['Satoshi',sans-serif] text-[32px] capitalize leading-[1.1] tracking-[-0.64px] text-white">
-            <motion.div className="absolute left-0 top-0 w-[593px]" style={{ y: copyY }}>
-              {COPY.map((c, i) => (
-                <p key={i} className="absolute left-0 w-[593px]" style={{ top: i * 96 }}>
-                  {c}
-                </p>
-              ))}
-            </motion.div>
-          </div>
-        </motion.div>
-      </div>
-    </>
-  );
-}
-
-/* ───────────────────────── Compact (phones / portrait) ───────────────────────── */
-
-function CopyLine({ p, i }: { p: P; i: number }) {
-  // crossfade windows matching the desktop carousel hand-offs (0.6 / 0.7 / 0.85)
-  const w = [
-    [0.4, 0.5, 0.56, 0.6],
-    [0.56, 0.62, 0.66, 0.7],
-    [0.66, 0.72, 0.8, 0.85],
-    [0.8, 0.88, 0.99, 1.0],
-  ][i];
-  const opacity = useTransform(p, w, i === 3 ? [0, 1, 1, 1] : [0, 1, 1, 0]);
-  const y = useTransform(p, w, i === 3 ? [18, 0, 0, 0] : [18, 0, 0, -18]);
-  return (
-    <motion.p
-      className="col-start-1 row-start-1 font-['Satoshi',sans-serif] text-[clamp(16px,4.4vw,24px)] capitalize leading-[1.2] tracking-[-0.01em] text-white/90"
-      style={{ opacity, y }}
-    >
-      {COPY[i]}
+    <motion.p className={className} style={style}>
+      {SKILLS[k]}
     </motion.p>
   );
 }
 
-function ExpertiseCompact({ p }: { p: P }) {
-  const skillOpacity = useSkillOpacities(p);
-  const dark = useTransform(p, [0.15, 0.25], [0, 1]);
+/** One-liner k: in after the previous one has left, out before the next arrives. */
+function CopyLine({ s, k, className }: { s: P; k: number; className: string }) {
+  const inKeys = k === 0 ? [BODY[0], BODY[1]] : [T[k] + STEP / 2, T[k] + STEP];
+  const keys = k < 3 ? [...inKeys, T[k + 1], T[k + 1] + STEP / 2] : inKeys;
+  const vals = k < 3 ? [0, 1, 1, 0] : [0, 1];
+  const opacity = useScrub(s, keys, vals);
+  const y = useScrub(s, keys, k < 3 ? [16, 0, 0, -16] : [16, 0]);
+  return (
+    <motion.p className={`col-start-1 row-start-1 ${className}`} style={{ opacity, y }}>
+      {COPY[k]}
+    </motion.p>
+  );
+}
 
-  const lx = useTransform(p, [0.0, 0.15], ["-110vw", "0vw"]);
-  const rx = useTransform(p, [0.0, 0.15], ["110vw", "0vw"]);
-  const titleScale = useTransform(p, [0.25, 0.35], [1, 0.46]);
-  const titleY = useTransform(p, [0.25, 0.35], ["0vh", "-36vh"]);
-  const leftColor = useTransform(p, [0.15, 0.25], ["#2c2c2c", "#aeaeae"]);
+/** film strip: four stacked images, one step per skill */
+function useFilm(s: P) {
+  return useScrub(
+    s,
+    [T[1], T[1] + STEP, T[2], T[2] + STEP, T[3], T[3] + STEP],
+    ["0%", "-25%", "-25%", "-50%", "-50%", "-75%"]
+  );
+}
 
-  const bodyOpacity = useTransform(p, [0.3, 0.38], [0, 1]);
-  const bodyY = useTransform(p, [0.25, 0.35], ["14vh", "0vh"]);
-  const filmY = useTransform(p, [0.0, 0.35, 0.5, 0.6, 0.7, 0.85], ["0%", "0%", "0%", "-25%", "-50%", "-75%"]);
+function Film({ s, sizes, className }: { s: P; sizes: string; className: string }) {
+  const y = useFilm(s);
+  const promote = usePromote(s, BODY[0], 1);
+  return (
+    <div className={`relative overflow-hidden rounded-lg bg-[#1a1a1a] ${className}`}>
+      <motion.div className="absolute inset-x-0 top-0 h-[400%]" style={{ y, willChange: promote }}>
+        {EXPERTISE_MEDIA.map((m, i) => (
+          <img
+            key={i}
+            src={m.src}
+            srcSet={m.srcSet}
+            sizes={sizes}
+            alt={ALTS[i]}
+            className="block h-1/4 w-full object-cover"
+            decoding="async"
+            draggable={false}
+          />
+        ))}
+      </motion.div>
+    </div>
+  );
+}
+
+/* ───────────────────────── Desktop stage ───────────────────────── */
+
+type Head = { leftX: P; rightX: P; leftY: P; rightY: P; scale: P };
+
+function useDeskHead(s: P): Head {
+  return {
+    leftX: useScrub(s, [-0.85, -0.1, SHRINK[0], SHRINK[1]], [-153, 1067, 1067, 1278]),
+    rightX: useScrub(s, [-0.85, -0.1, SHRINK[0], SHRINK[1]], [2071, 1090, 1090, 1295]),
+    leftY: useScrub(s, SHRINK, [462, 378]),
+    rightY: useScrub(s, SHRINK, [467, 383]),
+    scale: useScrub(s, SHRINK, [1, 48 / 132]),
+  };
+}
+
+function DeskHeadline({ h, strong, weak }: { h: Head; strong: string; weak: string }) {
+  const cls =
+    "absolute left-0 top-0 whitespace-nowrap font-['Satoshi',sans-serif] text-[132px] font-black capitalize leading-[1.1] tracking-[-0.02em]";
+  return (
+    <StageCanvas>
+      <motion.p
+        className={`${cls} -translate-x-full text-right`}
+        style={{ x: h.leftX, y: h.leftY, scale: h.scale, color: strong, transformOrigin: "100% 0" }}
+      >
+        The stuff I'm
+      </motion.p>
+      <motion.p className={cls} style={{ x: h.rightX, y: h.rightY, scale: h.scale, color: weak, transformOrigin: "0 0" }}>
+        good at.
+      </motion.p>
+    </StageCanvas>
+  );
+}
+
+function ExpertiseStage({ s }: { s: P }) {
+  const scale = useStageScale();
+  const head = useDeskHead(s);
+  const skillsY = useScrub(s, SHRINK, [1191, 466]);
+  const bodyOpacity = useScrub(s, BODY, [0, 1]);
+  const bodyY = useScrub(s, BODY, [48, 0]);
 
   return (
     <>
-      <motion.div className="absolute inset-0 z-0 bg-[#0c0c0c]" style={{ opacity: dark }} />
+      <DeskHeadline h={head} strong="#2c2c2c" weak="#aeaeae" />
+      <Curtain p={s} range={CURTAIN} color="#0c0c0c">
+        <DeskHeadline h={head} strong="#fffff9" weak="#6f6f6c" />
+      </Curtain>
 
-      {/* Headline */}
+      <StageCanvas>
+        <motion.div className="absolute left-[1006px] top-0 flex flex-col gap-5" style={{ y: skillsY }}>
+          {SKILLS.map((_, k) => (
+            <Skill
+              key={k}
+              s={s}
+              k={k}
+              shift={28}
+              className="whitespace-nowrap font-['Satoshi',sans-serif] text-[64px] font-bold capitalize leading-[1.1] tracking-[-1.28px] text-white"
+            />
+          ))}
+        </motion.div>
+
+        <motion.div className="absolute left-[247px] top-[407px] w-[593px]" style={{ opacity: bodyOpacity, y: bodyY }}>
+          <Film s={s} sizes={`${Math.round(593 * scale)}px`} className="h-[417px] w-[593px]" />
+          <div className="mt-[28px] grid">
+            {COPY.map((_, k) => (
+              <CopyLine
+                key={k}
+                s={s}
+                k={k}
+                className="font-['Satoshi',sans-serif] text-[32px] capitalize leading-[1.15] tracking-[-0.64px] text-white"
+              />
+            ))}
+          </div>
+        </motion.div>
+      </StageCanvas>
+    </>
+  );
+}
+
+/* ───────────────────────── Compact (phones / portrait / short landscape) ───────────────────────── */
+
+function CompactHeadline({ s, strong, weak, land }: { s: P; strong: string; weak: string; land: boolean }) {
+  const lx = useScrub(s, [-0.85, -0.1], ["-110vw", "0vw"]);
+  const rx = useScrub(s, [-0.85, -0.1], ["110vw", "0vw"]);
+  const scale = useScrub(s, SHRINK, [1, 0.46]);
+  // settles as a label just under the nav row
+  const y = useScrub(s, SHRINK, ["0svh", land ? "-27svh" : "-36svh"]);
+  return (
+    <div className="absolute inset-x-0 top-0 h-[100svh]">
       <motion.div
-        className="pointer-events-none absolute inset-x-0 top-1/2 z-20 -translate-y-1/2 px-[clamp(22px,7vw,64px)]"
-        style={{ y: titleY, scale: titleScale, transformOrigin: "0% 50%" }}
+        className="absolute inset-x-0 top-1/2 -translate-y-1/2 px-[max(clamp(22px,7vw,64px),env(safe-area-inset-left))]"
+        style={{ y, scale, transformOrigin: "0% 50%" }}
       >
-        <div className="font-['Satoshi',sans-serif] text-[clamp(46px,13vw,120px)] font-black capitalize leading-[1.08] tracking-[-0.03em]">
-          <motion.p className="whitespace-nowrap" style={{ x: lx, color: leftColor }}>The stuff I'm</motion.p>
-          <motion.p className="whitespace-nowrap text-[#aeaeae]" style={{ x: rx }}>good at.</motion.p>
+        <div className="font-['Satoshi',sans-serif] text-[clamp(44px,min(13vw,10svh),120px)] font-black capitalize leading-[1.08] tracking-[-0.03em]">
+          <motion.p className="whitespace-nowrap" style={{ x: lx, color: strong }}>
+            The stuff I'm
+          </motion.p>
+          <motion.p className="whitespace-nowrap" style={{ x: rx, color: weak }}>
+            good at.
+          </motion.p>
         </div>
       </motion.div>
+    </div>
+  );
+}
 
-      {/* Body: image → skills → one-liner */}
+function ExpertiseCompact({ s }: { s: P }) {
+  const { w, h } = useViewport();
+  // landscape phones: image beside the list, the stacked layout is taller than the screen
+  const land = w / h >= 1;
+  const bodyOpacity = useScrub(s, BODY, [0, 1]);
+  const bodyY = useScrub(s, [SHRINK[0], BODY[1]], ["10svh", "0svh"]);
+
+  return (
+    <>
+      <CompactHeadline s={s} strong="#2c2c2c" weak="#aeaeae" land={land} />
+      <Curtain p={s} range={CURTAIN} color="#0c0c0c">
+        <CompactHeadline s={s} strong="#fffff9" weak="#6f6f6c" land={land} />
+      </Curtain>
+
       <motion.div
-        className="absolute inset-x-0 top-[21svh] z-20 mx-auto flex max-w-[620px] flex-col gap-[clamp(14px,3.2svh,28px)] px-[clamp(22px,7vw,64px)]"
+        className={`absolute inset-x-0 mx-auto flex gap-[clamp(12px,3svh,28px)] px-[max(clamp(22px,7vw,64px),env(safe-area-inset-left))] ${land ? "top-[30svh] flex-row items-start gap-[5vw]" : "top-[21svh] max-w-[620px] flex-col"}`}
         style={{ opacity: bodyOpacity, y: bodyY }}
       >
-        <div className="relative aspect-[593/417] max-h-[31svh] w-full overflow-hidden rounded-lg bg-[#d9d9d9]">
-          <motion.div className="absolute inset-x-0 top-0 h-[400%] w-full" style={{ y: filmY, willChange: "transform" }}>
-            {IMAGES.map((im) => (
-              <img key={im.alt} src={im.src} alt={im.alt} className="block h-1/4 w-full object-cover" decoding="async" draggable={false} />
-            ))}
-          </motion.div>
-        </div>
+        <Film s={s} sizes={land ? "40vw" : "min(576px, 86vw)"} className={land ? "aspect-[593/417] max-h-[60svh] w-[40vw] shrink-0" : "aspect-[593/417] max-h-[31svh] w-full"} />
 
-        <div className="flex flex-col gap-[0.35em] font-['Satoshi',sans-serif] text-[clamp(22px,min(7.6vw,4.6svh),48px)] font-bold capitalize leading-[1.08] tracking-[-0.02em] text-white">
-          {SKILLS.map((s, i) => (
-            <motion.p key={s} style={{ opacity: skillOpacity[i] }}>
-              {s}
-            </motion.p>
+        <div className={land ? "flex min-w-0 flex-1 flex-col gap-[3svh]" : "contents"}>
+        <div className="flex flex-col gap-[0.35em] font-['Satoshi',sans-serif] text-[clamp(20px,min(7.4vw,4.4svh),48px)] font-bold capitalize leading-[1.08] tracking-[-0.02em] text-white">
+          {SKILLS.map((_, k) => (
+            <Skill key={k} s={s} k={k} shift={14} className="" />
           ))}
         </div>
 
-        <div className="grid min-h-[4.8em]">
-          {COPY.map((_, i) => (
-            <CopyLine key={i} p={p} i={i} />
+        <div className="grid min-h-[3.8em] font-['Satoshi',sans-serif] text-[clamp(15px,min(4.4vw,2.6svh),24px)] capitalize leading-[1.25] tracking-[-0.01em] text-white/85">
+          {COPY.map((_, k) => (
+            <CopyLine key={k} s={s} k={k} className="text-pretty" />
           ))}
+        </div>
         </div>
       </motion.div>
     </>
   );
 }
 
-export function ExpertiseSequence() {
-  const containerRef = useRef<HTMLDivElement>(null);
+function ExpertiseScene({ t }: { t: SectionTimeline }) {
   const compact = useIsCompact();
-  const scrollYProgress = useSectionProgress(containerRef, "full");
+  const s = useScene(t);
+  return compact ? <ExpertiseCompact s={s} /> : <ExpertiseStage s={s} />;
+}
 
+export function ExpertiseSequence() {
   return (
-    <div ref={containerRef} className="relative h-[600vh] bg-[#f9f9f9]">
-      <div className="sticky top-0 flex h-screen w-full items-center justify-center overflow-hidden bg-[#f9f9f9]">
-        {compact ? <ExpertiseCompact p={scrollYProgress} /> : <ExpertiseStage p={scrollYProgress} />}
-      </div>
-    </div>
+    <Section id="expertise" className="bg-[#f9f9f9]">
+      {(t) => (
+        <div className="absolute inset-0 bg-[#f9f9f9]">
+          <ExpertiseScene t={t} />
+        </div>
+      )}
+    </Section>
   );
 }

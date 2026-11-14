@@ -8,13 +8,21 @@ import { ExpertiseSequence } from "./components/ExpertiseSequence";
 import { WorkSequence } from "./components/WorkSequence";
 import { ContactSequence } from "./components/ContactSequence";
 import { SplashScreen } from "./components/SplashScreen";
-import { figmaEase } from "../lib/utils";
-import { scroller, sectionOffsets } from "../lib/scroller";
+import { easeInOut } from "../lib/motion";
+import { stageHeight } from "../lib/hooks";
+import { scroller } from "../lib/scroller";
+import { snapPoints } from "../lib/sections";
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Owns the ONE Lenis instance (provided by <ReactLenis root>), locks scroll
- * while the title sequence plays, and adds cinematic snap-scrolling on
- * ArrowDown / Space / PageDown (and the up equivalents).
+ * while the title sequence plays, and steps through the resting beats on
+ * ArrowDown / Space / PageDown (and the up equivalents), Home and End.
+ *
+ * Rapid presses queue ahead from the in-flight target instead of restarting
+ * from the current position, so holding the key glides through beats rather
+ * than stuttering on one.
  */
 function ScrollController({ enabled }: { enabled: boolean }) {
   const lenis = useLenis();
@@ -33,67 +41,61 @@ function ScrollController({ enabled }: { enabled: boolean }) {
 
   useEffect(() => {
     if (!enabled) return;
+    let target: number | null = null;
 
-    const handleKeyDown = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
 
-      const isDown = e.key === "ArrowDown" || (e.key === " " && !e.shiftKey) || e.key === "PageDown";
-      const isUp = e.key === "ArrowUp" || (e.key === " " && e.shiftKey) || e.key === "PageUp";
-      if (!isDown && !isUp) return;
+      const down = e.key === "ArrowDown" || (e.key === " " && !e.shiftKey) || e.key === "PageDown";
+      const up = e.key === "ArrowUp" || (e.key === " " && e.shiftKey) || e.key === "PageUp";
+      const home = e.key === "Home";
+      const end = e.key === "End";
+      if (!down && !up && !home && !end) return;
 
-      const vh = window.innerHeight;
-      const o = sectionOffsets(vh);
-      // Each snap point maps 1:1 to a Figma frame of the scroll choreography
-      const who = o.about;
-      const exp = o.expertise;
-      const work = o.work;
-      const contact = o.contact;
-      const c209 = contact + 0.02 * 3 * vh;
-      const c200 = contact + 0.25 * 3 * vh;
-      const c202 = contact + 0.55 * 3 * vh;
-      const c203 = contact + 0.88 * 3 * vh;
-      const f146 = who + 1.92 * vh;
-
-      const snaps = [
-        0,
-        who, f146, who + 2.72 * vh, who + 3.84 * vh, who + 4.64 * vh,
-        who + 5.44 * vh, who + 6.24 * vh, who + 7.04 * vh, who + 7.52 * vh,
-        exp, exp + 0.9 * vh, exp + 1.5 * vh, exp + 2.1 * vh, exp + 3.0 * vh,
-        exp + 3.6 * vh, exp + 4.2 * vh, exp + 5.1 * vh,
-        work + 1.1 * vh, work + 2.86 * vh, work + 4.62 * vh, work + 6.38 * vh,
-        work + 8.14 * vh, work + 11 * vh,
-        c209, c200, c202, c203,
-      ];
-
-      // dedupe points closer than 50px
-      const sorted = [...snaps].sort((a, b) => a - b);
-      const unique = sorted.reduce<number[]>((acc, v) => {
+      // beats closer than 50px are one beat
+      const pts = snapPoints().reduce<number[]>((acc, v) => {
         if (!acc.length || v - acc[acc.length - 1] > 50) acc.push(v);
         return acc;
       }, []);
-
-      const durationFor = (to: number) => {
-        if (Math.abs(to - c209) < 10) return 1500;
-        if (Math.abs(to - c200) < 10) return 1000;
-        if (Math.abs(to - c202) < 10 || Math.abs(to - c203) < 10) return 1500;
-        if (Math.abs(to - f146) < 10) return 1500;
-        return 1200;
-      };
-
-      const y = window.scrollY;
-      const target = isDown
-        ? unique.find((s) => s > y + 20)
-        : [...unique].reverse().find((s) => s < y - 20);
-      if (target === undefined) return;
+      const from = target ?? window.scrollY;
+      const to = home
+        ? 0
+        : end
+          ? pts[pts.length - 1]
+          : down
+            ? pts.find((s) => s > from + 20)
+            : [...pts].reverse().find((s) => s < from - 20);
+      if (to === undefined) return;
 
       e.preventDefault();
-      scroller.scrollTo(target, { duration: durationFor(target), easing: figmaEase });
-      if (isUp && target === 0) scroller.returnToHero();
+      const reduce = reducedMotion();
+      const screens = Math.abs(to - window.scrollY) / stageHeight();
+      // longer travel → longer glide, but never sluggish or endless
+      const duration = Math.min(1900, Math.max(950, 650 + screens * 420));
+      target = to;
+      scroller.scrollTo(to, {
+        duration,
+        easing: easeInOut,
+        immediate: reduce,
+        onComplete: () => {
+          if (target === to) target = null;
+        },
+      });
+      if (to === 0) scroller.returnToHero();
     };
 
-    window.addEventListener("keydown", handleKeyDown, { passive: false });
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    // a wheel / touch takes over from a snap, so forget the queued target
+    const release = () => (target = null);
+
+    window.addEventListener("keydown", onKey, { passive: false });
+    window.addEventListener("wheel", release, { passive: true });
+    window.addEventListener("touchstart", release, { passive: true });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wheel", release);
+      window.removeEventListener("touchstart", release);
+    };
   }, [enabled]);
 
   return null;
@@ -133,7 +135,7 @@ export default function App() {
           options={{
             autoRaf: true,
             lerp: 0.09,
-            smoothWheel: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+            smoothWheel: !reducedMotion(),
             wheelMultiplier: 1,
             syncTouch: false, // native momentum on touch devices — no fighting the OS
           }}

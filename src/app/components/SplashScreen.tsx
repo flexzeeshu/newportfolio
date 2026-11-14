@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { motion, usePresence, useReducedMotion } from "motion/react";
-import { cubicBezier } from "../../lib/utils";
+import { cubicBezier, motion, usePresence, useReducedMotion } from "motion/react";
 
 interface SplashScreenProps {
   onFinish: () => void;
