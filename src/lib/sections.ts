@@ -55,8 +55,7 @@ export const WHO = {
   /** resting beat of a paragraph: the middle of its hold */
   paraBeat: at(0.52),
   closeBox: span(10.0, 10.75), // portrait to the closing frame
-  closeLine1: span(10.15, 10.7),
-  closeLine2: span(10.3, 10.85),
+  closeText: span(10.2, 10.8), // the closing sentence lands as the portrait settles
 };
 
 // the nav flips to light ink when the dark field reaches it, ~80% through the flood

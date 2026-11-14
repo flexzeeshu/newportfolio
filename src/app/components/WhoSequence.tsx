@@ -93,34 +93,13 @@ function Para({ p, i, className }: { p: P; i: number; className: string }) {
   );
 }
 
-function Closing({
-  p,
-  className,
-  lineClass,
-  subClass,
-  style,
-}: {
-  p: P;
-  className: string;
-  lineClass: string;
-  subClass: string;
-  style?: CSSProperties;
-}) {
-  const o1 = useGlide(p, WHO.closeLine1, [0, 1]);
-  const y1 = useGlide(p, WHO.closeLine1, [36, 0]);
-  const o2 = useGlide(p, WHO.closeLine2, [0, 1]);
-  const y2 = useGlide(p, WHO.closeLine2, [28, 0]);
+/** The closing sentence, beside the portrait once it has settled. */
+function Closing({ p, className, textClass, style }: { p: P; className: string; textClass: string; style?: CSSProperties }) {
+  const opacity = useGlide(p, WHO.closeText, [0, 1]);
+  const y = useGlide(p, WHO.closeText, [28, 0]);
   return (
     <div className={`pointer-events-none ${className}`} style={style}>
-      <motion.div className={lineClass} style={{ opacity: o1, y: y1 }}>
-        <div>
-          Less <span className="text-white/30">noise.</span>
-        </div>
-        <div>
-          More <span className="text-white/30">impact.</span>
-        </div>
-      </motion.div>
-      <motion.p className={subClass} style={{ opacity: o2, y: y2 }}>
+      <motion.p className={textClass} style={{ opacity, y }}>
         I Design products and brands that feel clear, human, and <span className="font-bold">hard to forget.</span>
       </motion.p>
     </div>
@@ -137,7 +116,8 @@ const DESK: Box[] = [
   { x: (1920 - 508) / 2, y: (1080 - 508 / RATIO) / 2, w: 508 }, // grown, centred
   { x: 180, y: 0, w: PW }, // panel, left
   { x: 180 - (PW * 0.05) / 2, y: -(PH * 0.05) / 2, w: PW * 1.05 }, // slow push-in
-  { x: 792, y: 186, w: 576 }, // closing
+  // closing: portrait (576) + gap (96) + sentence (500) as one group, centred on the stage
+  { x: (1920 - (576 + 96 + 500)) / 2, y: (1080 - 576 / RATIO) / 2, w: 576 },
 ];
 
 /** The stage is centred and letterboxed, so the grown card sits at the viewport's centre. */
@@ -195,9 +175,8 @@ function WhoStage({ p }: { p: P }) {
 
       <Closing
         p={p}
-        className="absolute inset-0"
-        lineClass="absolute left-[60px] top-[368px] w-max font-['Satoshi',sans-serif] text-[104px] font-black capitalize leading-[1.1] tracking-[-2.08px] text-[#fffff9]"
-        subClass="absolute left-[1400px] top-[218px] max-w-[460px] font-['Satoshi',sans-serif] text-[44px] leading-[1.2] text-[#fffff9] text-pretty"
+        className="absolute inset-0 flex items-center"
+        textClass="ml-[1046px] max-w-[500px] font-['Satoshi',sans-serif] text-[48px] leading-[1.2] text-[#fffff9] text-pretty"
       />
     </StageCanvas>
   );
@@ -214,7 +193,7 @@ function compactGeom(vw: number, vh: number) {
   const panelH = land ? vh : Math.min(vw / RATIO, vh * 0.66);
   const panelW = panelH * RATIO;
   const panel: Box = land ? { x: vw * 0.06, y: 0, w: panelW } : { x: (vw - panelW) / 2, y: 0, w: panelW };
-  const finW = land ? Math.min(vh * 0.62 * RATIO, vw * 0.3) : Math.min(vw * 0.5, vh * 0.36 * RATIO);
+  const finW = land ? Math.min(vh * 0.62 * RATIO, vw * 0.3) : Math.min(vw * 0.6, vh * 0.44 * RATIO);
   const fin: Box = land
     ? { x: vw * 0.08, y: (vh - finW / RATIO) / 2, w: finW }
     : { x: (vw - finW) / 2, y: Math.max(72, vh * 0.1), w: finW };
@@ -310,8 +289,7 @@ function WhoCompact({ p }: { p: P }) {
         p={p}
         style={textCol}
         className={`absolute top-0 z-40 flex h-[100svh] flex-col text-[#fffff9] ${geo.land ? "justify-center pr-[max(5vw,env(safe-area-inset-right))]" : `justify-end pb-[calc(9svh+env(safe-area-inset-bottom))] ${pad}`}`}
-        lineClass="font-['Satoshi',sans-serif] text-[clamp(38px,min(11.5vw,7svh),96px)] font-black capitalize leading-[1.08] tracking-[-0.04em]"
-        subClass="mt-4 max-w-[30ch] font-['Satoshi',sans-serif] text-[clamp(17px,min(4.4vw,2.8svh),28px)] leading-[1.25] tracking-tight text-pretty"
+        textClass="max-w-[26ch] font-['Satoshi',sans-serif] text-[clamp(21px,min(6vw,3.4svh),38px)] leading-[1.2] tracking-tight text-pretty"
       />
     </>
   );
