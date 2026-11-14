@@ -9,14 +9,19 @@ import { useViewport } from "./hooks";
  *             move uses it, so a beat accelerates out of its hold and
  *             settles into the next one instead of moving at constant
  *             scroll speed.
+ *   EASE_SOFT Ease-in-out sine. Peaks at ~1.6× linear speed where EASE peaks
+ *             at ~2.9×, so a big reveal that crosses most of the screen
+ *             (the light → dark flood) reads as a glide instead of a flash.
  *   EASE_OUT  Strong ease-out for anything that enters on its own
  *             (time-based reveals, hover/press feedback).
  * ════════════════════════════════════════════════════════════════════ */
 
 export const EASE = [0.65, 0.03, 0.33, 0.97] as const;
+export const EASE_SOFT = [0.37, 0, 0.63, 1] as const;
 export const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 export const easeInOut = cubicBezier(...EASE);
+export const easeSoft = cubicBezier(...EASE_SOFT);
 export const easeOut = cubicBezier(...EASE_OUT);
 
 /** Ease every segment of a keyframed scroll map with `easeInOut`. */
@@ -25,6 +30,11 @@ export const eased = (keys: number[]) => ({ ease: keys.slice(1).map(() => easeIn
 /** Scroll-scrubbed keyframes, each segment eased in-out. */
 export function useScrub<T extends number | string>(p: MotionValue<number>, keys: number[], vals: T[]) {
   return useTransform(p, keys, vals, eased(keys));
+}
+
+/** `useScrub` with the gentler `easeSoft`, for large, slow-reading moves. */
+export function useGlide<T extends number | string>(p: MotionValue<number>, keys: number[], vals: T[]) {
+  return useTransform(p, keys, vals, { ease: keys.slice(1).map(() => easeSoft) });
 }
 
 /** piecewise lookup with an optional per-segment ease */

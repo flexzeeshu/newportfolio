@@ -83,17 +83,20 @@ export function Curtain({
   p,
   range,
   color,
+  ease = easeInOut,
   className,
   children,
 }: {
   p: MotionValue<number>;
   range: [number, number];
   color: string;
+  /** defaults to the site curve; pass `easeSoft` for a slower, gentler rise */
+  ease?: (t: number) => number;
   className?: string;
   children?: ReactNode;
 }) {
-  const y = useTransform(p, range, ["100%", "0%"], { ease: easeInOut });
-  const counter = useTransform(p, range, ["-100%", "0%"], { ease: easeInOut });
+  const y = useTransform(p, range, ["100%", "0%"], { ease });
+  const counter = useTransform(p, range, ["-100%", "0%"], { ease });
   const promote = usePromote(p, range[0] - 0.02, range[1] + 0.01);
   return (
     <motion.div

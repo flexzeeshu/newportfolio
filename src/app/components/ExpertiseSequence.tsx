@@ -1,6 +1,6 @@
-import { motion, type MotionValue } from "motion/react";
+import { motion, useTransform, type MotionValue } from "motion/react";
 import { useIsCompact, useStageScale, useViewport, type SectionTimeline } from "../../lib/hooks";
-import { useScene, useScrub, usePromote } from "../../lib/motion";
+import { easeInOut, easeSoft, useGlide, useScene, useScrub, usePromote } from "../../lib/motion";
 import { EXPERTISE_MEDIA } from "../../lib/media";
 import { Curtain, Section, StageCanvas } from "./Stage";
 
@@ -31,7 +31,12 @@ const COPY = [
   "Design decisions built to grab attention, shape behavior, and actually move things forward.",
 ];
 
-const CURTAIN: [number, number] = [0.04, 0.12];
+// The entrance is the one big move that lands on the previous section's last frame,
+// so it is slow and soft: the headline glides in across the whole seam (and settles a
+// beat into the pin) and the curtain rises on the sine ease. The steep site curve made
+// both read as a flash.
+const ARRIVE = [-0.95, 0.03]; // headline slides in from both sides
+const CURTAIN: [number, number] = [0.04, 0.14];
 const SHRINK = [0.12, 0.22];
 const BODY = [0.17, 0.24];
 // a skill becomes active over [T, T + STEP]
@@ -109,10 +114,15 @@ function Film({ s, sizes, className }: { s: P; sizes: string; className: string 
 
 type Head = { leftX: P; rightX: P; leftY: P; rightY: P; scale: P };
 
+/** arrive soft, then hold, then shrink on the site curve (the shrink must stay in step with y + scale) */
+function useHeadX(s: P, vals: number[]) {
+  return useTransform(s, [ARRIVE[0], ARRIVE[1], SHRINK[0], SHRINK[1]], vals, { ease: [easeSoft, easeInOut, easeInOut] });
+}
+
 function useDeskHead(s: P): Head {
   return {
-    leftX: useScrub(s, [-0.85, -0.1, SHRINK[0], SHRINK[1]], [-153, 1067, 1067, 1278]),
-    rightX: useScrub(s, [-0.85, -0.1, SHRINK[0], SHRINK[1]], [2071, 1090, 1090, 1295]),
+    leftX: useHeadX(s, [-153, 1067, 1067, 1278]),
+    rightX: useHeadX(s, [2071, 1090, 1090, 1295]),
     leftY: useScrub(s, SHRINK, [462, 378]),
     rightY: useScrub(s, SHRINK, [467, 383]),
     scale: useScrub(s, SHRINK, [1, 48 / 132]),
@@ -147,7 +157,7 @@ function ExpertiseStage({ s }: { s: P }) {
   return (
     <>
       <DeskHeadline h={head} strong="#2c2c2c" weak="#aeaeae" />
-      <Curtain p={s} range={CURTAIN} color="#0c0c0c">
+      <Curtain p={s} range={CURTAIN} color="#0c0c0c" ease={easeSoft}>
         <DeskHeadline h={head} strong="#fffff9" weak="#6f6f6c" />
       </Curtain>
 
@@ -185,8 +195,8 @@ function ExpertiseStage({ s }: { s: P }) {
 /* ───────────────────────── Compact (phones / portrait / short landscape) ───────────────────────── */
 
 function CompactHeadline({ s, strong, weak, land }: { s: P; strong: string; weak: string; land: boolean }) {
-  const lx = useScrub(s, [-0.85, -0.1], ["-110vw", "0vw"]);
-  const rx = useScrub(s, [-0.85, -0.1], ["110vw", "0vw"]);
+  const lx = useGlide(s, ARRIVE, ["-110vw", "0vw"]);
+  const rx = useGlide(s, ARRIVE, ["110vw", "0vw"]);
   const scale = useScrub(s, SHRINK, [1, 0.46]);
   // settles as a label just under the nav row
   const y = useScrub(s, SHRINK, ["0svh", land ? "-27svh" : "-36svh"]);
@@ -219,7 +229,7 @@ function ExpertiseCompact({ s }: { s: P }) {
   return (
     <>
       <CompactHeadline s={s} strong="#2c2c2c" weak="#aeaeae" land={land} />
-      <Curtain p={s} range={CURTAIN} color="#0c0c0c">
+      <Curtain p={s} range={CURTAIN} color="#0c0c0c" ease={easeSoft}>
         <CompactHeadline s={s} strong="#fffff9" weak="#6f6f6c" land={land} />
       </Curtain>
 

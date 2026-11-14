@@ -1,7 +1,8 @@
 import { motion, useTransform, type MotionValue } from "motion/react";
 import type { CSSProperties } from "react";
-import { useViewport, useIsCompact, type SectionTimeline } from "../../lib/hooks";
-import { useKeyed, useScrub, usePromote } from "../../lib/motion";
+import { useViewport, useIsCompact, STAGE_W, STAGE_H, type SectionTimeline } from "../../lib/hooks";
+import { useKeyed, useGlide, useScrub, usePromote, easeSoft } from "../../lib/motion";
+import { WHO } from "../../lib/sections";
 import { Section, StageCanvas } from "./Stage";
 import imgPortrait from "/frame76.webp";
 
@@ -14,16 +15,33 @@ import imgPortrait from "/frame76.webp";
  * the picture's own darkness flooding the page. The photo itself tops out
  * at roughly its native resolution (one stage-height tall), then drifts.
  *
- *   0.00  title                         0.43  four paragraphs, one at a time,
- *   0.05  portrait rises                      never overlapping (in · hold · out)
- *   0.20  title splits, portrait grows  0.87  closing frame, settled by 0.95
- *   0.30  darkness spreads from it      1.00  "The stuff I'm good at" slides over
+ * The whole scene is authored in screens of scroll (see `WHO` in
+ * lib/sections.ts), and every move uses the soft sine ease, because the
+ * site's steep curve turns a big reveal into a flash:
+ *
+ *   0.4   portrait rises from below, title lifts        1.5 screens
+ *   2.3   resting beat: title + small card
+ *   2.7   title parts, card grows                       1.4
+ *   4.1   dark field spreads out of the card            1.6
+ *   5.0   portrait glides to its panel                  1.4  (lands with paragraph 1)
+ *   6.0   four paragraphs, one at a time, never overlapping (in · hold · out)
+ *  10.0   closing frame
+ *
+ * The opening is three moves in a row, each overlapping the next a little
+ * instead of all firing at once: the card grows as the title parts, the
+ * dark field spreads around the finished card, and only once the page is
+ * mostly dark does the portrait travel to its panel. The flood stops at the
+ * scale that exactly covers the screen, so every bit of the scroll range
+ * is visible motion, never a dead tail after the page has gone black.
  *
  * Every value is a transform or an opacity.
  * ════════════════════════════════════════════════════════════════════ */
 
 const RATIO = 748 / 1024; // portrait w/h
 const INK = "#070707"; // the photo's own backdrop
+
+const { rise: RISE, open: OPEN, flood: BLEED, glide: GLIDE } = WHO;
+const FADE_IN = [RISE[0], RISE[0] + (RISE[1] - RISE[0]) * 0.4]; // portrait fades in over the first part of its rise
 
 const PARAS = [
   "I'm Muhammad Usama a Google-Certified UX Designer with 4+ years of experience designing products, brands, and digital experiences that feel clear, useful, and actually human.",
@@ -33,10 +51,9 @@ const PARAS = [
 ];
 
 // portrait box keyframes (shared by both layouts)
-const BOX_KEYS = [0, 0.05, 0.15, 0.2, 0.3, 0.31, 0.42, 0.86, 0.95];
+const BOX_KEYS = [0, RISE[0], RISE[1], OPEN[0], OPEN[1], GLIDE[0], GLIDE[1], WHO.closeBox[0], WHO.closeBox[1]];
 // box index per key: 0 below · 1 card · 2 grown · 3 panel · 4 drift · 5 closing
 const BOX_AT = [0, 0, 1, 1, 2, 2, 3, 4, 5];
-const BLEED: [number, number] = [0.3, 0.4];
 
 type P = MotionValue<number>;
 type Box = { x: number; y: number; w: number };
@@ -47,17 +64,28 @@ function usePortraitBox(p: P, boxes: (vw: number, vh: number) => Box[], baseW: (
     const b = boxes(vw, vh);
     return BOX_AT.map((i) => f(b[i], vw, vh));
   };
-  const x = useKeyed(p, BOX_KEYS, pick((b) => b.x));
-  const y = useKeyed(p, BOX_KEYS, pick((b) => b.y));
-  const scale = useKeyed(p, BOX_KEYS, pick((b, vw, vh) => b.w / baseW(vw, vh)));
+  const x = useKeyed(p, BOX_KEYS, pick((b) => b.x), easeSoft);
+  const y = useKeyed(p, BOX_KEYS, pick((b) => b.y), easeSoft);
+  const scale = useKeyed(p, BOX_KEYS, pick((b, vw, vh) => b.w / baseW(vw, vh)), easeSoft);
   return { x, y, scale };
 }
 
+/**
+ * Scale at which a box centred on (cx, cy) just covers the whole `vw × vh`
+ * viewport (plus 3% to be safe). The old fixed 9× overshot a 16:9 screen by
+ * more than 2×, so the page was fully dark long before the move finished.
+ */
+function coverScale(cx: number, cy: number, w: number, h: number, vw: number, vh: number) {
+  const dx = Math.max(cx, vw - cx);
+  const dy = Math.max(cy, vh - cy);
+  return Math.max((2 * dx) / w, (2 * dy) / h) * 1.03;
+}
+
 function Para({ p, i, className }: { p: P; i: number; className: string }) {
-  const s = 0.43 + i * 0.11;
-  const keys = [s, s + 0.03, s + 0.08, s + 0.105];
-  const opacity = useScrub(p, keys, [0, 1, 1, 0]);
-  const y = useScrub(p, keys, [40, 0, 0, -40]);
+  const s = WHO.para + i * WHO.step;
+  const keys = [s, s + WHO.paraIn, s + WHO.paraHold, s + WHO.paraOut];
+  const opacity = useGlide(p, keys, [0, 1, 1, 0]);
+  const y = useGlide(p, keys, [40, 0, 0, -40]);
   return (
     <motion.p className={`col-start-1 row-start-1 ${className}`} style={{ opacity, y }}>
       {PARAS[i]}
@@ -78,10 +106,10 @@ function Closing({
   subClass: string;
   style?: CSSProperties;
 }) {
-  const o1 = useScrub(p, [0.89, 0.95], [0, 1]);
-  const y1 = useScrub(p, [0.89, 0.95], [36, 0]);
-  const o2 = useScrub(p, [0.91, 0.97], [0, 1]);
-  const y2 = useScrub(p, [0.91, 0.97], [28, 0]);
+  const o1 = useGlide(p, WHO.closeLine1, [0, 1]);
+  const y1 = useGlide(p, WHO.closeLine1, [36, 0]);
+  const o2 = useGlide(p, WHO.closeLine2, [0, 1]);
+  const y2 = useGlide(p, WHO.closeLine2, [28, 0]);
   return (
     <div className={`pointer-events-none ${className}`} style={style}>
       <motion.div className={lineClass} style={{ opacity: o1, y: y1 }}>
@@ -112,17 +140,24 @@ const DESK: Box[] = [
   { x: 792, y: 186, w: 576 }, // closing
 ];
 
+/** The stage is centred and letterboxed, so the grown card sits at the viewport's centre. */
+function deskCover(vw: number, vh: number) {
+  const k = Math.min(vw / STAGE_W, vh / STAGE_H);
+  const g = DESK[2];
+  return coverScale(vw / 2, vh / 2, g.w * k, (g.w / RATIO) * k, vw, vh);
+}
+
 function WhoStage({ p }: { p: P }) {
   const box = usePortraitBox(p, () => DESK, () => PW);
   const promote = usePromote(p, 0.02, 1);
 
-  const titleY = useScrub(p, [0.05, 0.15], [462, 262]);
-  const whoX = useScrub(p, [0.2, 0.3], [611.98, -560]);
-  const iamX = useScrub(p, [0.2, 0.3], [940.12, 2100]);
-  const portraitOpacity = useScrub(p, [0.05, 0.09], [0, 1]);
+  const titleY = useGlide(p, RISE, [462, 262]);
+  const whoX = useGlide(p, OPEN, [611.98, -560]);
+  const iamX = useGlide(p, OPEN, [940.12, 2100]);
+  const portraitOpacity = useScrub(p, FADE_IN, [0, 1]);
 
   const g = DESK[2];
-  const bleed = useScrub(p, BLEED, [1, 9]);
+  const bleed = useKeyed(p, BLEED, (vw, vh) => [1, deskCover(vw, vh)], easeSoft);
   const bleedOn = useTransform(p, (v) => (v >= BLEED[0] ? 1 : 0));
   const bleedPromote = usePromote(p, BLEED[0] - 0.03, BLEED[1] + 0.01);
 
@@ -194,6 +229,12 @@ function compactGeom(vw: number, vh: number) {
   return { land, boxes, panelW, panelH };
 }
 
+function compactCover(vw: number, vh: number) {
+  const m = compactGeom(vw, vh).boxes[2];
+  const h = m.w / RATIO;
+  return coverScale(m.x + m.w / 2, m.y + h / 2, m.w, h, vw, vh);
+}
+
 function WhoCompact({ p }: { p: P }) {
   const { w: vw, h: vh } = useViewport();
   const geo = compactGeom(vw, vh);
@@ -206,14 +247,13 @@ function WhoCompact({ p }: { p: P }) {
 
   // Title: stacked, centred, rises as the portrait arrives, then splits out sideways
   // lifts far enough to clear the card, never into the nav row on short screens
-  const titleY = useScrub(p, [0.05, 0.15], ["0svh", geo.land ? "-10svh" : "-22svh"]);
-  const whoX = useScrub(p, [0.2, 0.3], ["0vw", "-120vw"]);
-  const iamX = useScrub(p, [0.2, 0.3], ["0vw", "120vw"]);
-  const portraitOpacity = useScrub(p, [0.05, 0.09], [0, 1]);
+  const titleY = useGlide(p, RISE, ["0svh", geo.land ? "-10svh" : "-22svh"]);
+  const whoX = useGlide(p, OPEN, ["0vw", "-120vw"]);
+  const iamX = useGlide(p, OPEN, ["0vw", "120vw"]);
+  const portraitOpacity = useScrub(p, FADE_IN, [0, 1]);
 
   const md = geo.boxes[2];
-  const bleedTo = (2 * Math.hypot(vw, vh)) / Math.min(md.w, md.w / RATIO);
-  const bleed = useScrub(p, BLEED, [1, bleedTo]);
+  const bleed = useKeyed(p, BLEED, (w, h) => [1, compactCover(w, h)], easeSoft);
   const bleedOn = useTransform(p, (v) => (v >= BLEED[0] ? 1 : 0));
   const bleedPromote = usePromote(p, BLEED[0] - 0.03, BLEED[1] + 0.01);
 
