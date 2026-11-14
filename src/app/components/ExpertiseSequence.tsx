@@ -1,6 +1,6 @@
 import { motion, useTransform, type MotionValue } from "motion/react";
 import { useIsCompact, useStageScale, useViewport, type SectionTimeline } from "../../lib/hooks";
-import { easeInOut, easeSoft, useGlide, useScene, useScrub, usePromote } from "../../lib/motion";
+import { easeSoft, useGlide, useScene, usePromote } from "../../lib/motion";
 import { EXPERTISE_MEDIA } from "../../lib/media";
 import { Curtain, Section, StageCanvas } from "./Stage";
 
@@ -37,11 +37,13 @@ const COPY = [
 // both read as a flash.
 const ARRIVE = [-0.95, 0.03]; // headline slides in from both sides
 const CURTAIN: [number, number] = [0.04, 0.14];
-const SHRINK = [0.12, 0.22];
-const BODY = [0.17, 0.24];
+// every move below is also on the soft ease, with a little more room than before
+// (the headline shrink and each skill step were ~0.45-0.65 screens of scroll)
+const SHRINK = [0.12, 0.25];
+const BODY = [0.19, 0.27];
 // a skill becomes active over [T, T + STEP]
 const T = [0.2, 0.42, 0.6, 0.78];
-const STEP = 0.07;
+const STEP = 0.1;
 const DIM = 0.42;
 
 /* ───────────────────────── shared beats ───────────────────────── */
@@ -50,8 +52,8 @@ function useSkill(s: P, k: number, shift: number) {
   const on = [T[k], T[k] + STEP];
   const keys = k < 3 ? [...on, T[k + 1], T[k + 1] + STEP] : on;
   const vals = k < 3 ? [0, 1, 1, 0] : [0, 1];
-  const opacity = useScrub(s, keys, vals.map((v) => DIM + (1 - DIM) * v));
-  const x = useScrub(s, keys, vals.map((v) => v * shift));
+  const opacity = useGlide(s, keys, vals.map((v) => DIM + (1 - DIM) * v));
+  const x = useGlide(s, keys, vals.map((v) => v * shift));
   return { opacity, x };
 }
 
@@ -69,8 +71,8 @@ function CopyLine({ s, k, className }: { s: P; k: number; className: string }) {
   const inKeys = k === 0 ? [BODY[0], BODY[1]] : [T[k] + STEP / 2, T[k] + STEP];
   const keys = k < 3 ? [...inKeys, T[k + 1], T[k + 1] + STEP / 2] : inKeys;
   const vals = k < 3 ? [0, 1, 1, 0] : [0, 1];
-  const opacity = useScrub(s, keys, vals);
-  const y = useScrub(s, keys, k < 3 ? [16, 0, 0, -16] : [16, 0]);
+  const opacity = useGlide(s, keys, vals);
+  const y = useGlide(s, keys, k < 3 ? [16, 0, 0, -16] : [16, 0]);
   return (
     <motion.p className={`col-start-1 row-start-1 ${className}`} style={{ opacity, y }}>
       {COPY[k]}
@@ -80,7 +82,7 @@ function CopyLine({ s, k, className }: { s: P; k: number; className: string }) {
 
 /** film strip: four stacked images, one step per skill */
 function useFilm(s: P) {
-  return useScrub(
+  return useGlide(
     s,
     [T[1], T[1] + STEP, T[2], T[2] + STEP, T[3], T[3] + STEP],
     ["0%", "-25%", "-25%", "-50%", "-50%", "-75%"]
@@ -114,18 +116,18 @@ function Film({ s, sizes, className }: { s: P; sizes: string; className: string 
 
 type Head = { leftX: P; rightX: P; leftY: P; rightY: P; scale: P };
 
-/** arrive soft, then hold, then shrink on the site curve (the shrink must stay in step with y + scale) */
+/** arrive, hold, then shrink to a label: all on the soft ease so x stays in step with y + scale */
 function useHeadX(s: P, vals: number[]) {
-  return useTransform(s, [ARRIVE[0], ARRIVE[1], SHRINK[0], SHRINK[1]], vals, { ease: [easeSoft, easeInOut, easeInOut] });
+  return useTransform(s, [ARRIVE[0], ARRIVE[1], SHRINK[0], SHRINK[1]], vals, { ease: [easeSoft, easeSoft, easeSoft] });
 }
 
 function useDeskHead(s: P): Head {
   return {
     leftX: useHeadX(s, [-153, 1067, 1067, 1278]),
     rightX: useHeadX(s, [2071, 1090, 1090, 1295]),
-    leftY: useScrub(s, SHRINK, [462, 378]),
-    rightY: useScrub(s, SHRINK, [467, 383]),
-    scale: useScrub(s, SHRINK, [1, 48 / 132]),
+    leftY: useGlide(s, SHRINK, [462, 378]),
+    rightY: useGlide(s, SHRINK, [467, 383]),
+    scale: useGlide(s, SHRINK, [1, 48 / 132]),
   };
 }
 
@@ -150,9 +152,9 @@ function DeskHeadline({ h, strong, weak }: { h: Head; strong: string; weak: stri
 function ExpertiseStage({ s }: { s: P }) {
   const scale = useStageScale();
   const head = useDeskHead(s);
-  const skillsY = useScrub(s, SHRINK, [1191, 466]);
-  const bodyOpacity = useScrub(s, BODY, [0, 1]);
-  const bodyY = useScrub(s, BODY, [48, 0]);
+  const skillsY = useGlide(s, SHRINK, [1191, 466]);
+  const bodyOpacity = useGlide(s, BODY, [0, 1]);
+  const bodyY = useGlide(s, BODY, [48, 0]);
 
   return (
     <>
@@ -197,9 +199,9 @@ function ExpertiseStage({ s }: { s: P }) {
 function CompactHeadline({ s, strong, weak, land }: { s: P; strong: string; weak: string; land: boolean }) {
   const lx = useGlide(s, ARRIVE, ["-110vw", "0vw"]);
   const rx = useGlide(s, ARRIVE, ["110vw", "0vw"]);
-  const scale = useScrub(s, SHRINK, [1, 0.46]);
+  const scale = useGlide(s, SHRINK, [1, 0.46]);
   // settles as a label just under the nav row
-  const y = useScrub(s, SHRINK, ["0svh", land ? "-27svh" : "-36svh"]);
+  const y = useGlide(s, SHRINK, ["0svh", land ? "-27svh" : "-36svh"]);
   return (
     <div className="absolute inset-x-0 top-0 h-[100svh]">
       <motion.div
@@ -223,8 +225,8 @@ function ExpertiseCompact({ s }: { s: P }) {
   const { w, h } = useViewport();
   // landscape phones: image beside the list, the stacked layout is taller than the screen
   const land = w / h >= 1;
-  const bodyOpacity = useScrub(s, BODY, [0, 1]);
-  const bodyY = useScrub(s, [SHRINK[0], BODY[1]], ["10svh", "0svh"]);
+  const bodyOpacity = useGlide(s, BODY, [0, 1]);
+  const bodyY = useGlide(s, [SHRINK[0], BODY[1]], ["10svh", "0svh"]);
 
   return (
     <>

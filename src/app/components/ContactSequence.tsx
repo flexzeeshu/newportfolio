@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useTransform, type MotionValue } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { useIsCompact, useStageScale, useViewport, STAGE_H, STAGE_W, type SectionTimeline } from "../../lib/hooks";
-import { EASE_OUT, useKeyed, useScene, useScrub, usePromote } from "../../lib/motion";
+import { EASE_OUT, easeSoft, useGlide, useKeyed, useScene, usePromote } from "../../lib/motion";
 import { Section, StageCanvas } from "./Stage";
 import imgDesigner from "../../assets/767f8eb5ad21dcd3059a1544a2e4ba740673cd7b.webp";
 
@@ -60,17 +60,17 @@ function cardBox(vw: number, vh: number, compact: boolean): Box {
 function PhotoWindow({ s, compact }: { s: P; compact: boolean }) {
   const box = (vw: number, vh: number) => cardBox(vw, vh, compact);
   const k = SHRINK;
-  const sx = useKeyed(s, k, (vw, vh) => [1, box(vw, vh).w / vw]);
-  const sy = useKeyed(s, k, (vw, vh) => [1, box(vw, vh).h / vh]);
-  const tx = useKeyed(s, k, (vw, vh) => [0, box(vw, vh).x + box(vw, vh).w / 2 - vw / 2]);
-  const ty = useKeyed(s, k, (vw, vh) => [0, box(vw, vh).y + box(vw, vh).h / 2 - vh / 2]);
-  const counterX = useKeyed(s, k, (vw, vh) => [1, vw / box(vw, vh).w]);
-  const counterY = useKeyed(s, k, (vw, vh) => [1, vh / box(vw, vh).h]);
+  const sx = useKeyed(s, k, (vw, vh) => [1, box(vw, vh).w / vw], easeSoft);
+  const sy = useKeyed(s, k, (vw, vh) => [1, box(vw, vh).h / vh], easeSoft);
+  const tx = useKeyed(s, k, (vw, vh) => [0, box(vw, vh).x + box(vw, vh).w / 2 - vw / 2], easeSoft);
+  const ty = useKeyed(s, k, (vw, vh) => [0, box(vw, vh).y + box(vw, vh).h / 2 - vh / 2], easeSoft);
+  const counterX = useKeyed(s, k, (vw, vh) => [1, vw / box(vw, vh).w], easeSoft);
+  const counterY = useKeyed(s, k, (vw, vh) => [1, vh / box(vw, vh).h], easeSoft);
   const photoScale = useKeyed(s, k, (vw, vh) => {
     const b = box(vw, vh);
     return [1, cover(b.w, b.h) / cover(vw, vh)];
-  });
-  const shade = useScrub(s, [-0.4, 0, 0.3, 0.45], [0.35, 0.25, 0.25, 0]);
+  }, easeSoft);
+  const shade = useGlide(s, [-0.4, 0, 0.3, 0.45], [0.35, 0.25, 0.25, 0]);
   const promote = usePromote(s, SHRINK[0] - 0.04, SHRINK[1] + 0.01);
 
   return (
@@ -97,16 +97,16 @@ function PhotoWindow({ s, compact }: { s: P; compact: boolean }) {
 /** final-frame element k of a staggered wave (headline, CTA, socials, footer) */
 function useWave(s: P, k: number) {
   const start = 0.4 + [0, 0.035, 0.06, 0.08][k];
-  const keys = [start, start + 0.15];
-  const opacity = useScrub(s, keys, [0, 1]);
+  const keys = [start, start + 0.18];
+  const opacity = useGlide(s, keys, [0, 1]);
   // not clickable while invisible (it sits over the photo during the intro)
   const pointerEvents = useTransform(opacity, (v) => (v > 0.6 ? "auto" : "none"));
-  return { opacity, y: useScrub(s, keys, [32, 0]), pointerEvents };
+  return { opacity, y: useGlide(s, keys, [32, 0]), pointerEvents };
 }
 
 function useIntro(s: P) {
-  const keys = [-0.55, -0.05, 0.08, 0.18];
-  return { opacity: useScrub(s, keys, [0, 1, 1, 0]), y: useScrub(s, keys, [28, 0, 0, -24]) };
+  const keys = [-0.55, -0.05, 0.08, 0.2];
+  return { opacity: useGlide(s, keys, [0, 1, 1, 0]), y: useGlide(s, keys, [28, 0, 0, -24]) };
 }
 
 function ArrowRight() {

@@ -1,7 +1,7 @@
 import { motion, useMotionValueEvent, useTransform, type MotionStyle, type MotionValue } from "motion/react";
 import { useRef, type MouseEvent, type ReactNode } from "react";
 import { useIsCompact, useStageScale, useViewport, type SectionTimeline } from "../../lib/hooks";
-import { useKeyed, useScene, useScrub, usePromote } from "../../lib/motion";
+import { easeSoft, useGlide, useKeyed, useScene, usePromote } from "../../lib/motion";
 import { WORK_MEDIA } from "../../lib/media";
 import { scroller } from "../../lib/scroller";
 import { SECTIONS, sectionY } from "../../lib/sections";
@@ -55,9 +55,13 @@ const projects = [
   },
 ];
 
-/* ── Timeline ── */
-const CURTAIN: [number, number] = [0.03, 0.09];
-const TITLE = [0.08, 0.14];
+/* ── Timeline ──
+ * Every move here is a big, slow-reading one (a dark curtain over a light page, a title
+ * lift, a card gliding across the stage), so they all use the soft sine ease; the site's
+ * steep curve turned each of them into a flash. The curtain and the title lift get a
+ * full screen of scroll; the title lifts as the first card glides in (one gesture). */
+const CURTAIN: [number, number] = [0.03, 0.12];
+const TITLE = [0.08, 0.17];
 const TS = [0.08, 0.3, 0.52, 0.74]; // card i starts entering
 const D = 0.09; // one move
 
@@ -261,11 +265,11 @@ function CardLink({
 function DesktopCard({ i, s }: { i: number; s: P }) {
   const scale = useStageScale();
   const { keys, slots } = cardKeys(i);
-  const x = useScrub(s, keys, slots.map((k) => SLOT_X_DESK[k]));
-  const sc = useScrub(s, keys, slots.map((k) => SLOT_SCALE[k]));
-  const y = useScrub(s, keys, slots.map((k) => (k >= 2 ? SMALL_Y : ACTIVE_Y)));
-  const opacity = useScrub(s, keys, slots.map((k) => SLOT_OPACITY[k]));
-  const textOpacity = useScrub(s, [TS[i] + D * 0.5, TS[i] + D], [0, 1]);
+  const x = useGlide(s, keys, slots.map((k) => SLOT_X_DESK[k]));
+  const sc = useGlide(s, keys, slots.map((k) => SLOT_SCALE[k]));
+  const y = useGlide(s, keys, slots.map((k) => (k >= 2 ? SMALL_Y : ACTIVE_Y)));
+  const opacity = useGlide(s, keys, slots.map((k) => SLOT_OPACITY[k]));
+  const textOpacity = useGlide(s, [TS[i] + D * 0.5, TS[i] + D], [0, 1]);
   const imgX = useTransform(x, [-2400, -1614.02, 416, 1920], [150, 100, 0, -100]);
   const promote = usePromote(s, TS[i] - 0.03, keys[keys.length - 1] + 0.01, "transform, opacity");
   const imgLayer = usePromote(s, TS[i] - 0.03, keys[keys.length - 1] + 0.01);
@@ -284,8 +288,8 @@ function DesktopCard({ i, s }: { i: number; s: P }) {
 }
 
 function DeskTitle({ s, strong, weak }: { s: P; strong: string; weak: string }) {
-  const y = useScrub(s, TITLE, [486, 142.7]);
-  const scale = useScrub(s, TITLE, [1, 96 / 132]);
+  const y = useGlide(s, TITLE, [486, 142.7]);
+  const scale = useGlide(s, TITLE, [1, 96 / 132]);
   return (
     <StageCanvas>
       <motion.div className="absolute left-0 top-0 flex w-full justify-center" style={{ y }}>
@@ -305,7 +309,7 @@ function WorkStage({ s }: { s: P }) {
   return (
     <>
       <DeskTitle s={s} strong="#2c2c2c" weak="#aeaeae" />
-      <Curtain p={s} range={CURTAIN} color="#030301">
+      <Curtain p={s} range={CURTAIN} color="#030301" ease={easeSoft}>
         <DeskTitle s={s} strong="#fffff9" weak="#6f6f6c" />
       </Curtain>
       <StageCanvas>
@@ -338,10 +342,10 @@ function CompactCard({ i, s }: { i: number; s: P }) {
     const xs = [w + 8, (w - d.cw) / 2, w * 0.05 - d.cw * S, -d.cw * S - w * 0.25, -d.cw - w * 0.3];
     return slots.map((k) => xs[k]);
   };
-  const x = useKeyed(s, keys, slotX);
-  const sc = useScrub(s, keys, slots.map((k) => SLOT_SCALE[k]));
-  const opacity = useScrub(s, keys, slots.map((k) => SLOT_OPACITY[k]));
-  const textOpacity = useScrub(s, [TS[i] + D * 0.5, TS[i] + D], [0, 1]);
+  const x = useKeyed(s, keys, slotX, easeSoft);
+  const sc = useGlide(s, keys, slots.map((k) => SLOT_SCALE[k]));
+  const opacity = useGlide(s, keys, slots.map((k) => SLOT_OPACITY[k]));
+  const textOpacity = useGlide(s, [TS[i] + D * 0.5, TS[i] + D], [0, 1]);
   const imgX = useTransform(x, (v) => {
     const centre = (vw - cw) / 2;
     const lim = cw * 0.07;
@@ -373,8 +377,8 @@ function CompactCard({ i, s }: { i: number; s: P }) {
 }
 
 function CompactTitle({ s, strong, weak }: { s: P; strong: string; weak: string }) {
-  const scale = useScrub(s, TITLE, [1, 0.72]);
-  const y = useKeyed(s, TITLE, (_w, h) => [h * 0.42, Math.max(76, h * 0.1)]);
+  const scale = useGlide(s, TITLE, [1, 0.72]);
+  const y = useKeyed(s, TITLE, (_w, h) => [h * 0.42, Math.max(76, h * 0.1)], easeSoft);
   return (
     <motion.div className="absolute left-0 top-0 flex w-full justify-center" style={{ y }}>
       <motion.div
@@ -392,7 +396,7 @@ function WorkCompact({ s }: { s: P }) {
   return (
     <>
       <CompactTitle s={s} strong="#2c2c2c" weak="#aeaeae" />
-      <Curtain p={s} range={CURTAIN} color="#030301">
+      <Curtain p={s} range={CURTAIN} color="#030301" ease={easeSoft}>
         <CompactTitle s={s} strong="#fffff9" weak="#6f6f6c" />
       </Curtain>
       <div className="absolute inset-x-0 top-0 h-[100svh]">

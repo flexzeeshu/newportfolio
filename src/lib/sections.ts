@@ -81,7 +81,7 @@ export const SECTIONS: Record<SectionId, Spec> = {
   work: {
     screens: 12,
     snaps: [0, 0.235, 0.455, 0.675, 0.92],
-    tone: (p) => (p < 0.084 ? "light" : "dark"),
+    tone: (p) => (p < 0.11 ? "light" : "dark"), // the curtain reaches the nav row at the end of its rise (0.12)
   },
   // intro over the photo · final frame
   contact: {
