@@ -1,14 +1,29 @@
-import { motion, useTransform, MotionValue, useMotionValue, useSpring, cubicBezier } from "motion/react";
-import { useLenis } from "lenis/react";
-import { useRef, useState, useEffect } from "react";
-import imgProject1 from "figma:asset/a87e59cc7ec05396f0f1079d3c1da3a62bdbedd0.png";
-import imgProject2 from "figma:asset/12cf10e45690a6830056c6ac9bc0307186b6c1b3.png";
-import imgProject3 from "figma:asset/d55c1d4457396a957770c2d5963a4b4046ca9521.png";
-import imgProject4 from "figma:asset/ebf77fc580b09f4bb0a5b434aea87438d7e208b3.png";
+import { motion, useTransform, cubicBezier, MotionValue } from "motion/react";
+import { useRef } from "react";
+import { STAGE_H, STAGE_W, useIsCompact, useStageScale, useSectionProgress } from "../../lib/hooks";
+import { useKeyed } from "../../lib/interp";
+import { figmaEase } from "../../lib/utils";
+import imgProject1 from "figma:asset/a87e59cc7ec05396f0f1079d3c1da3a62bdbedd0.webp";
+import imgProject2 from "figma:asset/12cf10e45690a6830056c6ac9bc0307186b6c1b3.webp";
+import imgProject3 from "figma:asset/d55c1d4457396a957770c2d5963a4b4046ca9521.webp";
+import imgProject4 from "figma:asset/ebf77fc580b09f4bb0a5b434aea87438d7e208b3.webp";
 
-/* ────────────────────────────────────────────
- * PROJECT DATA — matches Figma specs exactly
- * ──────────────────────────────────────────── */
+/* ════════════════════════════════════════════════════════════════════
+ * SELECTED WORK
+ *
+ * Each card used to animate width, height, font-size, letter-spacing,
+ * border-width, padding, gap and divider height — 11 layout properties × 4
+ * cards, all re-evaluated every scroll frame, behind a spring that added
+ * its own lag on top of Lenis' smoothing.
+ *
+ * Every one of those values scaled by the same 0.7009 factor, so a card is
+ * now laid out once at its "active" size and shrunk with a single
+ * `scale` — pixel-identical, zero layout work, and the scroll position
+ * (already smoothed by Lenis) drives the motion directly.
+ * ════════════════════════════════════════════════════════════════════ */
+
+type P = MotionValue<number>;
+
 const projects = [
   {
     number: "01",
@@ -44,617 +59,286 @@ const projects = [
   },
 ];
 
-/* ────────────────────────────────────────────
- * DESIGN TOKENS — from Figma spec MD files
- * ──────────────────────────────────────────── */
+// Figma spec (1920×1080 canvas)
+const ACTIVE_W = 1087.955;
+const ACTIVE_H = 575;
+const ACTIVE_Y = 368;
+const SMALL_Y = 454;
+const SMALL = 762.514 / ACTIVE_W; // 0.7009 — same ratio for height, type, borders, padding…
+const SMALL_OPACITY = 0.69;
+const R = 1920;
+const C = 416;
+const L = -451.28;
+const FAR = -1614.02;
+const OUT = -2400;
+const S = SMALL;
+const O = SMALL_OPACITY;
 
-// Active/centered card dimensions (Frame 189-190 spec)
-const CARD_ACTIVE_W = 1087.955;
-const CARD_ACTIVE_H = 575;
-const CARD_ACTIVE_Y = 368; // from top of 1080 canvas
+type Spec = { x: [number[], number[]]; s: [number[], number[]]; o: [number[], number[]]; t: number[] };
 
-// Previous/small card dimensions (Frame 191 spec)
-const CARD_SMALL_W = 762.514;
-const CARD_SMALL_H = 403;
-const CARD_SMALL_Y = 454;
-const CARD_SMALL_OPACITY = 0.69;
+const SPECS: Spec[] = [
+  { x: [[0.14, 0.22, 0.3, 0.38, 0.46, 0.54, 0.78, 0.86], [R, C, C, L, L, FAR, FAR, OUT]], s: [[0.14, 0.3, 0.38, 0.86], [1, 1, S, S]], o: [[0.14, 0.22, 0.3, 0.38, 0.78, 0.86], [0, 1, 1, O, O, 0]], t: [0.14, 0.22] },
+  { x: [[0.3, 0.38, 0.46, 0.54, 0.62, 0.7, 0.78, 0.86], [R, C, C, L, L, FAR, FAR, OUT]], s: [[0.3, 0.46, 0.54, 0.86], [1, 1, S, S]], o: [[0.3, 0.38, 0.46, 0.54, 0.78, 0.86], [0, 1, 1, O, O, 0]], t: [0.3, 0.38] },
+  { x: [[0.46, 0.54, 0.62, 0.7, 0.78, 0.86, 0.94], [R, C, C, L, L, FAR, OUT]], s: [[0.46, 0.62, 0.7, 0.94], [1, 1, S, S]], o: [[0.46, 0.54, 0.62, 0.7, 0.86, 0.94], [0, 1, 1, O, O, 0]], t: [0.46, 0.54] },
+  { x: [[0.62, 0.7, 0.78, 0.86, 0.94], [R, C, C, L, FAR]], s: [[0.62, 0.78, 0.86, 0.94], [1, 1, S, S]], o: [[0.62, 0.7, 0.78, 0.86, 0.94], [0, 1, 1, O, 0]], t: [0.62, 0.7] },
+];
 
-// Card positions within 1920px canvas
-const CARD_CENTER_X = 416; // centers the 1088px card in 1920
-const CARD_LEFT_X = -451.28; // partially visible left (Frame 191)
-const CARD_FAR_LEFT_X = -1614.02; // off-screen left (Frame 194+)
-const CARD_OFFSCREEN_RIGHT = 1920; // off-screen right entry point
+const FE = cubicBezier(0.65, 0.03, 0.33, 0.97);
+const eases = (keys: number[]) => keys.slice(1).map(() => FE);
 
-// Gap between cards when scrolling
+/* ───────────────────────── Card content ───────────────────────── */
 
-/* ────────────────────────────────────────────
- * PROJECT CARD COMPONENT
- * Renders a single project card with all Figma-spec styling.
- * Accepts motion values for animated properties.
- * ──────────────────────────────────────────── */
-type ProjectCardProps = {
-  project: typeof projects[0];
-  x: MotionValue<number>;
-  cardWidth: MotionValue<number>;
-  cardHeight: MotionValue<number>;
-  cardOpacity: MotionValue<number>;
-  cardY: MotionValue<number>;
-  textOpacity: MotionValue<number>;
-  // Typography scales with card size
-  titleSize: MotionValue<number>;
-  titleTracking: MotionValue<number>;
-  numberSize: MotionValue<number>;
-  tagSize: MotionValue<number>;
-  borderWidth: MotionValue<number>;
-  titleSectionH: MotionValue<number>;
-  metaPadX: MotionValue<number>;
-  metaPadY: MotionValue<number>;
-  metaGap: MotionValue<number>;
-  dividerH: MotionValue<number>;
-  cardPad: MotionValue<number>;
+type Dim = {
+  pad: number;
+  titleH: number;
+  titleSize: string;
+  titleTrack: string;
+  numSize: number;
+  tagSize: number;
+  border: number;
+  padX: number;
+  padY: number;
+  gap: number;
+  divider: number;
+  numLeft: number;
+  titleLeft: number;
 };
 
-function ProjectCard({
-  project,
-  x,
-  cardWidth,
-  cardHeight,
-  cardOpacity,
-  cardY,
-  textOpacity,
-  titleSize,
-  titleTracking,
-  numberSize,
-  tagSize,
-  borderWidth,
-  titleSectionH,
-  metaPadX,
-  metaPadY,
-  metaGap,
-  dividerH,
-  cardPad,
-}: ProjectCardProps) {
-  const FE = cubicBezier(0.65, 0.03, 0.33, 0.97);
-  const imgX = useTransform(x, [1920, 416, -1614.02, -2400], [-100, 0, 100, 150], { ease: FE });
+const DESKTOP: Dim = {
+  pad: 35.351, titleH: 120.087, titleSize: "72px", titleTrack: "-2.691px", numSize: 14,
+  tagSize: 16, border: 0.721, padX: 62.045, padY: 11.543, gap: 20.922, divider: 18.758,
+  numLeft: 15, titleLeft: 45,
+};
+const COMPACT: Dim = {
+  pad: 16, titleH: 74, titleSize: "clamp(30px,9.4vw,50px)", titleTrack: "-0.04em", numSize: 11,
+  tagSize: 12, border: 1, padX: 14, padY: 11, gap: 12, divider: 14,
+  numLeft: 2, titleLeft: 34,
+};
+
+function CardBody({ project, textOpacity, imgX, d }: { project: (typeof projects)[0]; textOpacity: P; imgX: P; d: Dim }) {
+  return (
+    <>
+      <div className="absolute inset-0 overflow-hidden">
+        {/* the cover image drifts slightly against the card for a parallax feel */}
+        <motion.img
+          src={project.image}
+          alt={project.title}
+          className="absolute left-[-8%] top-0 h-full w-[116%] max-w-none object-cover"
+          style={{ x: imgX }}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+        />
+        <div className="absolute inset-0" style={{ backgroundColor: project.overlay }} />
+      </div>
+
+      <div className="absolute bottom-0 left-0 flex w-full flex-col justify-end" style={{ padding: d.pad }}>
+        <motion.div
+          className="relative flex items-center"
+          style={{
+            borderTop: `${d.border}px solid #8b8b8b`,
+            borderBottom: `${d.border}px solid #8b8b8b`,
+            height: d.titleH,
+            opacity: textOpacity,
+          }}
+        >
+          <span className="absolute font-['Satoshi',sans-serif] font-normal text-white" style={{ fontSize: d.numSize, left: d.numLeft }}>
+            ({project.number})
+          </span>
+          <h3
+            className="whitespace-nowrap font-['Satoshi',sans-serif] font-bold leading-[1] text-white"
+            style={{ fontSize: d.titleSize, letterSpacing: d.titleTrack, marginLeft: d.titleLeft }}
+          >
+            {project.title}
+          </h3>
+        </motion.div>
+
+        <motion.div
+          className="flex flex-wrap items-center font-['Satoshi',sans-serif] font-medium text-white"
+          style={{
+            borderBottom: `${d.border}px solid #8b8b8b`,
+            padding: `${d.padY}px ${d.padX}px`,
+            columnGap: d.gap,
+            rowGap: d.gap / 2,
+            fontSize: d.tagSize,
+            opacity: textOpacity,
+          }}
+        >
+          {project.tags.map((tag, i) => (
+            <span key={tag} className="flex items-center" style={{ gap: d.gap }}>
+              {i > 0 && <span className="bg-white/50" style={{ width: 1, height: d.divider }} />}
+              <span>{tag}</span>
+            </span>
+          ))}
+        </motion.div>
+      </div>
+    </>
+  );
+}
+
+/* ───────────────────────── Desktop stage ───────────────────────── */
+
+function DesktopCard({ project, spec, p }: { project: (typeof projects)[0]; spec: Spec; p: P }) {
+  const x = useTransform(p, spec.x[0], spec.x[1], { ease: eases(spec.x[0]) });
+  const scale = useTransform(p, spec.s[0], spec.s[1], { ease: eases(spec.s[0]) });
+  const y = useTransform(p, spec.s[0].slice(0, 3), [ACTIVE_Y, ACTIVE_Y, SMALL_Y], { ease: [FE, FE] });
+  const opacity = useTransform(p, spec.o[0], spec.o[1], { ease: eases(spec.o[0]) });
+  const textOpacity = useTransform(p, spec.t, [0, 1], { ease: FE });
+  const imgX = useTransform(x, [R, C, FAR, OUT], [-100, 0, 100, 150], { ease: FE });
 
   return (
     <motion.a
       href={project.link}
       target="_blank"
       rel="noopener noreferrer"
-      className="absolute overflow-clip block cursor-pointer"
-      style={{
-        x,
-        y: cardY,
-        width: cardWidth,
-        height: cardHeight,
-        opacity: cardOpacity,
-      }}
+      className="absolute left-0 top-0 block cursor-pointer overflow-clip"
+      style={{ x, y, scale, opacity, width: ACTIVE_W, height: ACTIVE_H, transformOrigin: "0 0", willChange: "transform, opacity" }}
     >
-      {/* Background image + overlay */}
-      <div className="absolute inset-0 overflow-hidden">
-        <motion.img
-          src={project.image}
-          alt={project.title}
-          className="absolute top-0 w-[116%] h-full object-cover max-w-none left-[-8%]"
-          style={{ x: imgX }}
-          loading="lazy"
-        />
-        <div
-          className="absolute inset-0"
-          style={{ backgroundColor: project.overlay }}
-        />
-      </div>
-
-      {/* Card content — bottom-aligned */}
-      <motion.div
-        className="absolute bottom-0 left-0 w-full flex flex-col justify-end"
-        style={{ padding: cardPad }}
-      >
-        {/* Title section: border-top + border-bottom */}
-        <motion.div
-          className="relative flex items-center"
-          style={{
-            borderTopWidth: borderWidth,
-            borderBottomWidth: borderWidth,
-            borderTopStyle: "solid" as any,
-            borderBottomStyle: "solid" as any,
-            borderColor: "#8b8b8b",
-            height: titleSectionH,
-          }}
-        >
-          {/* Number badge */}
-          <motion.span
-            className="absolute font-['Satoshi',sans-serif] font-normal text-white"
-            style={{
-              fontSize: numberSize,
-              left: 15,
-              opacity: textOpacity,
-            }}
-          >
-            ({project.number})
-          </motion.span>
-
-          {/* Project title */}
-          <motion.h3
-            className="font-['Satoshi',sans-serif] font-bold text-white leading-[1] whitespace-nowrap"
-            style={{
-              fontSize: titleSize,
-              letterSpacing: titleTracking,
-              marginLeft: 45,
-              opacity: textOpacity,
-            }}
-          >
-            {project.title}
-          </motion.h3>
-        </motion.div>
-
-        {/* Tags section: border-bottom */}
-        <motion.div
-          className="flex items-center font-['Satoshi',sans-serif] font-medium text-white"
-          style={{
-            borderBottomWidth: borderWidth,
-            borderBottomStyle: "solid" as any,
-            borderColor: "#8b8b8b",
-            paddingLeft: metaPadX,
-            paddingRight: metaPadX,
-            paddingTop: metaPadY,
-            paddingBottom: metaPadY,
-            gap: metaGap,
-            fontSize: tagSize,
-            opacity: textOpacity,
-          }}
-        >
-          {project.tags.map((tag, i) => (
-            <span key={tag} className="flex items-center" style={{ gap: metaGap as any }}>
-              {i > 0 && (
-                <motion.div
-                  className="bg-white/50"
-                  style={{ width: 1, height: dividerH }}
-                />
-              )}
-              <span>{tag}</span>
-            </span>
-          ))}
-        </motion.div>
-      </motion.div>
+      <CardBody project={project} textOpacity={textOpacity} imgX={imgX} d={DESKTOP} />
     </motion.a>
   );
 }
 
-/* ────────────────────────────────────────────
- * MAIN WORK SEQUENCE COMPONENT
- * ──────────────────────────────────────────── */
+function WorkStage({ p }: { p: P }) {
+  const scale = useStageScale("cover");
+
+  const dark1 = useTransform(p, [0, 0.05], [0, 1], { ease: FE });
+  const dark2 = useTransform(p, [0.05, 0.1], [0, 1], { ease: FE });
+  const selectedColor = useTransform(p, [0, 0.05], ["#2C2C2C", "#AEAEAE"], { ease: FE });
+  const titleY = useTransform(p, [0.05, 0.1], [486, 142.7], { ease: FE });
+  const titleScale = useTransform(p, [0.05, 0.1], [1, 96 / 132], { ease: FE });
+  const titleOpacity = useTransform(p, [0.98, 1.0], [1, 0], { ease: FE });
+
+  return (
+    <>
+      {/* background layers sit *under* the stage (a transformed stage is its own stacking context) */}
+      <motion.div className="absolute inset-0 bg-[#0c0c0c]" style={{ opacity: dark1 }} />
+      <motion.div className="absolute inset-0 bg-[#030301]" style={{ opacity: dark2 }} />
+      <div
+        className="relative shrink-0 select-none"
+        style={{ width: STAGE_W, height: STAGE_H, transform: `scale(${scale})`, transformOrigin: "center center" }}
+      >
+        <motion.div
+          className="pointer-events-none absolute left-0 top-0 z-20 flex w-full justify-center"
+          style={{ y: titleY, opacity: titleOpacity }}
+        >
+          <motion.div
+            className="flex gap-[46px] whitespace-nowrap font-['Satoshi',sans-serif] text-[132px] font-black capitalize leading-[1.1] tracking-[-0.02em]"
+            style={{ scale: titleScale, transformOrigin: "50% 0" }}
+          >
+            <motion.span style={{ color: selectedColor }}>Selected</motion.span>
+            <span className="text-[#aeaeae]">Work</span>
+          </motion.div>
+        </motion.div>
+
+        <div className="absolute inset-0 z-30">
+          {projects.map((pr, i) => (
+            <DesktopCard key={pr.number} project={pr} spec={SPECS[i]} p={p} />
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/* ───────────────────────── Compact (phones / portrait) ───────────────────────── */
+
+const cardDims = (vw: number, vh: number) => {
+  const ch = Math.min(vw * 1.08, vh * 0.58);
+  const cw = Math.min(vw * 0.84, ch * 0.78);
+  return { cw, ch };
+};
+
+function CompactCard({ project, spec, p }: { project: (typeof projects)[0]; spec: Spec; p: P }) {
+  const keys = spec.x[0];
+  // desktop slots → card slots: right-off, centre, centre, left, left, far, far, out
+  const slot = (vw: number, vh: number) => {
+    const { cw } = cardDims(vw, vh);
+    const map = new Map<number, number>([
+      [R, vw + 8],
+      [C, (vw - cw) / 2],
+      [L, vw * 0.05 - cw * S],
+      [FAR, -cw * S - vw * 0.25],
+      [OUT, -cw - vw * 0.3],
+    ]);
+    return spec.x[1].map((v) => map.get(v) ?? 0);
+  };
+  const x = useKeyed(p, keys, slot, figmaEase);
+  const scale = useTransform(p, spec.s[0], spec.s[1], { ease: eases(spec.s[0]) });
+  const opacity = useTransform(p, spec.o[0], spec.o[1], { ease: eases(spec.o[0]) });
+  const textOpacity = useTransform(p, spec.t, [0, 1], { ease: FE });
+  const imgX = useTransform(x, (v) => {
+    const { cw } = cardDims(window.innerWidth, window.innerHeight);
+    const centre = (window.innerWidth - cw) / 2;
+    const lim = cw * 0.07;
+    return Math.max(-lim, Math.min(lim, -(v - centre) * 0.08));
+  });
+
+  return (
+    <motion.a
+      href={project.link}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="absolute left-0 top-1/2 block -translate-y-1/2 cursor-pointer overflow-clip rounded-[10px]"
+      style={{
+        x,
+        scale,
+        opacity,
+        width: "min(84vw, calc(min(108vw, 58vh) * 0.78))",
+        height: "min(108vw, 58vh)",
+        transformOrigin: "0 50%",
+        willChange: "transform, opacity",
+      }}
+    >
+      <CardBody project={project} textOpacity={textOpacity} imgX={imgX} d={COMPACT} />
+    </motion.a>
+  );
+}
+
+function WorkCompact({ p }: { p: P }) {
+  const dark1 = useTransform(p, [0, 0.05], [0, 1], { ease: FE });
+  const dark2 = useTransform(p, [0.05, 0.1], [0, 1], { ease: FE });
+  const selectedColor = useTransform(p, [0, 0.05], ["#2C2C2C", "#AEAEAE"], { ease: FE });
+  const titleScale = useTransform(p, [0.05, 0.1], [1, 0.72], { ease: FE });
+  const titleY = useKeyed(p, [0.05, 0.1], (_w, h) => [h * 0.42, Math.max(88, h * 0.12)], figmaEase);
+  const titleOpacity = useTransform(p, [0.98, 1.0], [1, 0], { ease: FE });
+
+  return (
+    <>
+      <motion.div className="absolute inset-0 z-[1] bg-[#0c0c0c]" style={{ opacity: dark1 }} />
+      <motion.div className="absolute inset-0 z-[2] bg-[#030301]" style={{ opacity: dark2 }} />
+
+      <motion.div
+        className="pointer-events-none absolute left-0 top-0 z-20 flex w-full justify-center"
+        style={{ y: titleY, opacity: titleOpacity }}
+      >
+        <motion.div
+          className="flex gap-[0.3em] whitespace-nowrap font-['Satoshi',sans-serif] text-[11.5vw] font-black capitalize leading-[1.1] tracking-[-0.03em]"
+          style={{ scale: titleScale, transformOrigin: "50% 0" }}
+        >
+          <motion.span style={{ color: selectedColor }}>Selected</motion.span>
+          <span className="text-[#aeaeae]">Work</span>
+        </motion.div>
+      </motion.div>
+
+      <div className="absolute inset-0 z-30">
+        {projects.map((pr, i) => (
+          <CompactCard key={pr.number} project={pr} spec={SPECS[i]} p={p} />
+        ))}
+      </div>
+    </>
+  );
+}
+
 export function WorkSequence() {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
-
-  useEffect(() => {
-    const updateScale = () => {
-      const widthScale = window.innerWidth / 1920;
-      const heightScale = window.innerHeight / 1080;
-      setScale(Math.max(widthScale, heightScale));
-    };
-    updateScale();
-    window.addEventListener("resize", updateScale);
-    return () => window.removeEventListener("resize", updateScale);
-  }, []);
-
-  const rawProgress = useMotionValue(0);
-
-  useLenis(({ scroll }) => {
-    const el = containerRef.current;
-    if (!el) return;
-    const containerTop = el.offsetTop;
-    const scrollRange = el.offsetHeight - window.innerHeight;
-    const p = Math.max(0, Math.min(1, (scroll - containerTop) / scrollRange));
-    rawProgress.set(p);
-  });
-
-  const scrollYProgress = useSpring(rawProgress, {
-    stiffness: 45, // Majestic, controlled speed
-    damping: 25,   // Luxurious catch-up, zero bounce
-    restDelta: 0.0001
-  });
-
-  /* ══════════════════════════════════════════
-   * SCROLL PROGRESS MAP (total: 0.00 → 1.00)
-   *
-   * 0.00–0.04  Section enters, white bg fades in
-   * 0.04–0.08  Frame 187→193: bg white→black, title color (1000ms)
-   * 0.08–0.12  Frame 193→188: title center→top, scale down (1000ms)
-   * 0.12–0.15  Hold (800ms delay)
-   * 0.15–0.21  Frame 188→189: Card 1 slides in from right (1500ms)
-   * 0.21–0.27  Frame 189→190: Card 1 text fades in
-   * 0.27–0.37  Frame 190→191: Card 1 shrinks left, Card 2 slides in
-   * 0.37–0.42  Frame 191→192: Card 2 text fades in
-   * 0.42–0.52  Frame 192→194: Card 2 shrinks left, Card 3 slides in
-   * 0.52–0.57  Frame 194→195: Card 3 text fades in
-   * 0.57–0.67  Frame 195→196: Card 3 shrinks left, Card 4 slides in
-   * 0.67–0.72  Frame 196→197: Card 4 text fades in
-   * 0.72–0.82  Frame 197→exit: Cards slide off left
-   * 0.82–0.88  Return to title-only state (Frame 194-like)
-   * 0.88–0.95  Frame 209: title fades, section exits
-   * 0.95–1.00  Hold / buffer
-   * ══════════════════════════════════════════ */
-
-  const FE = cubicBezier(0.65, 0.03, 0.33, 0.97); // Figma cubic-bezier ease
-
-  // ── BACKGROUND ──
-  const bgColor = useTransform(
-    scrollYProgress,
-    [0, 0.05, 0.10],
-    ["#F9F9F9", "#0C0C0C", "#030301"],
-    { ease: [FE, FE] }
-  );
-
-  // ── TITLE: "Selected Work" ──
-  // Color: "Selected" goes from dark to light, "Work" stays light
-  const selectedColor = useTransform(
-    scrollYProgress,
-    [0, 0.05],
-    ["#2C2C2C", "#AEAEAE"],
-    { ease: FE }
-  );
-
-  // Position & fontSize (Frame 187: 132px at y:486 → Frame 188: 96px at y:142.7)
-  const titleY = useTransform(
-    scrollYProgress,
-    [0.05, 0.10],
-    [486, 142.7],
-    { ease: FE }
-  );
-  const titleFontSize = useTransform(
-    scrollYProgress,
-    [0.05, 0.10],
-    [132, 96],
-    { ease: FE }
-  );
-  const titleLetterSpacing = useTransform(
-    scrollYProgress,
-    [0.05, 0.10],
-    [-2.64, -1.92],
-    { ease: FE }
-  );
-
-  // Title opacity: visible throughout, fades out at the very end of scroll
-  const titleOpacity = useTransform(
-    scrollYProgress,
-    [0.98, 1.000],
-    [1, 0],
-    { ease: FE }
-  );
-
-  // ── CARD 1 (Bytkey) ──
-  const c1X = useTransform(
-    scrollYProgress,
-    [0.14, 0.22, 0.30, 0.38, 0.46, 0.54, 0.78, 0.86],
-    [CARD_OFFSCREEN_RIGHT, CARD_CENTER_X, CARD_CENTER_X, CARD_LEFT_X, CARD_LEFT_X, CARD_FAR_LEFT_X, CARD_FAR_LEFT_X, -2400],
-    { ease: [FE, FE, FE, FE, FE, FE, FE] }
-  );
-  const c1W = useTransform(
-    scrollYProgress,
-    [0.14, 0.30, 0.38, 0.86],
-    [CARD_ACTIVE_W, CARD_ACTIVE_W, CARD_SMALL_W, CARD_SMALL_W],
-    { ease: [FE, FE, FE] }
-  );
-  const c1H = useTransform(
-    scrollYProgress,
-    [0.14, 0.30, 0.38, 0.86],
-    [CARD_ACTIVE_H, CARD_ACTIVE_H, CARD_SMALL_H, CARD_SMALL_H],
-    { ease: [FE, FE, FE] }
-  );
-  const c1Y = useTransform(
-    scrollYProgress,
-    [0.14, 0.30, 0.38],
-    [CARD_ACTIVE_Y, CARD_ACTIVE_Y, CARD_SMALL_Y],
-    { ease: [FE, FE] }
-  );
-  const c1Opacity = useTransform(
-    scrollYProgress,
-    [0.14, 0.22, 0.30, 0.38, 0.78, 0.86],
-    [0, 1, 1, CARD_SMALL_OPACITY, CARD_SMALL_OPACITY, 0],
-    { ease: [FE, FE, FE, FE, FE] }
-  );
-  const c1TextOpacity = useTransform(
-    scrollYProgress,
-    [0.14, 0.22],
-    [0, 1],
-    { ease: FE }
-  );
-
-  // Card 1 typography interpolation (active → small)
-  const c1TitleSize = useTransform(scrollYProgress, [0.30, 0.38], [72, 50.463], { ease: FE });
-  const c1TitleTracking = useTransform(scrollYProgress, [0.30, 0.38], [-2.691, -1.8861], { ease: FE });
-  const c1NumberSize = useTransform(scrollYProgress, [0.30, 0.38], [14, 9.812], { ease: FE });
-  const c1TagSize = useTransform(scrollYProgress, [0.30, 0.38], [16, 11.214], { ease: FE });
-  const c1BorderW = useTransform(scrollYProgress, [0.30, 0.38], [0.721, 0.506], { ease: FE });
-  const c1TitleH = useTransform(scrollYProgress, [0.30, 0.38], [120.087, 84.165], { ease: FE });
-  const c1MetaPadX = useTransform(scrollYProgress, [0.30, 0.38], [62.045, 43.486], { ease: FE });
-  const c1MetaPadY = useTransform(scrollYProgress, [0.30, 0.38], [11.543, 8.09], { ease: FE });
-  const c1MetaGap = useTransform(scrollYProgress, [0.30, 0.38], [20.922, 14.664], { ease: FE });
-  const c1DividerH = useTransform(scrollYProgress, [0.30, 0.38], [18.758, 13.147], { ease: FE });
-  const c1CardPad = useTransform(scrollYProgress, [0.30, 0.38], [35.351, 24.777], { ease: FE });
-
-  // ── CARD 2 (Voxworks) ──
-  const c2X = useTransform(
-    scrollYProgress,
-    [0.30, 0.38, 0.46, 0.54, 0.62, 0.70, 0.78, 0.86],
-    [CARD_OFFSCREEN_RIGHT, CARD_CENTER_X, CARD_CENTER_X, CARD_LEFT_X, CARD_LEFT_X, CARD_FAR_LEFT_X, CARD_FAR_LEFT_X, -2400],
-    { ease: [FE, FE, FE, FE, FE, FE, FE] }
-  );
-  const c2W = useTransform(
-    scrollYProgress,
-    [0.30, 0.46, 0.54, 0.86],
-    [CARD_ACTIVE_W, CARD_ACTIVE_W, CARD_SMALL_W, CARD_SMALL_W],
-    { ease: [FE, FE, FE] }
-  );
-  const c2H = useTransform(
-    scrollYProgress,
-    [0.30, 0.46, 0.54, 0.86],
-    [CARD_ACTIVE_H, CARD_ACTIVE_H, CARD_SMALL_H, CARD_SMALL_H],
-    { ease: [FE, FE, FE] }
-  );
-  const c2Y = useTransform(
-    scrollYProgress,
-    [0.30, 0.46, 0.54],
-    [CARD_ACTIVE_Y, CARD_ACTIVE_Y, CARD_SMALL_Y],
-    { ease: [FE, FE] }
-  );
-  const c2Opacity = useTransform(
-    scrollYProgress,
-    [0.30, 0.38, 0.46, 0.54, 0.78, 0.86],
-    [0, 1, 1, CARD_SMALL_OPACITY, CARD_SMALL_OPACITY, 0],
-    { ease: [FE, FE, FE, FE, FE] }
-  );
-  const c2TextOpacity = useTransform(
-    scrollYProgress,
-    [0.30, 0.38],
-    [0, 1],
-    { ease: FE }
-  );
-
-  const c2TitleSize = useTransform(scrollYProgress, [0.46, 0.54], [72, 50.463], { ease: FE });
-  const c2TitleTracking = useTransform(scrollYProgress, [0.46, 0.54], [-2.691, -1.8861], { ease: FE });
-  const c2NumberSize = useTransform(scrollYProgress, [0.46, 0.54], [14, 9.812], { ease: FE });
-  const c2TagSize = useTransform(scrollYProgress, [0.46, 0.54], [16, 11.214], { ease: FE });
-  const c2BorderW = useTransform(scrollYProgress, [0.46, 0.54], [0.721, 0.506], { ease: FE });
-  const c2TitleH = useTransform(scrollYProgress, [0.46, 0.54], [120.087, 84.165], { ease: FE });
-  const c2MetaPadX = useTransform(scrollYProgress, [0.46, 0.54], [62.045, 43.486], { ease: FE });
-  const c2MetaPadY = useTransform(scrollYProgress, [0.46, 0.54], [11.543, 8.09], { ease: FE });
-  const c2MetaGap = useTransform(scrollYProgress, [0.46, 0.54], [20.922, 14.664], { ease: FE });
-  const c2DividerH = useTransform(scrollYProgress, [0.46, 0.54], [18.758, 13.147], { ease: FE });
-  const c2CardPad = useTransform(scrollYProgress, [0.46, 0.54], [35.351, 24.777], { ease: FE });
-
-  // ── CARD 3 (Citea) ──
-  const c3X = useTransform(
-    scrollYProgress,
-    [0.46, 0.54, 0.62, 0.70, 0.78, 0.86, 0.94],
-    [CARD_OFFSCREEN_RIGHT, CARD_CENTER_X, CARD_CENTER_X, CARD_LEFT_X, CARD_LEFT_X, CARD_FAR_LEFT_X, -2400],
-    { ease: [FE, FE, FE, FE, FE, FE] }
-  );
-  const c3W = useTransform(
-    scrollYProgress,
-    [0.46, 0.62, 0.70, 0.94],
-    [CARD_ACTIVE_W, CARD_ACTIVE_W, CARD_SMALL_W, CARD_SMALL_W],
-    { ease: [FE, FE, FE] }
-  );
-  const c3H = useTransform(
-    scrollYProgress,
-    [0.46, 0.62, 0.70, 0.94],
-    [CARD_ACTIVE_H, CARD_ACTIVE_H, CARD_SMALL_H, CARD_SMALL_H],
-    { ease: [FE, FE, FE] }
-  );
-  const c3Y = useTransform(
-    scrollYProgress,
-    [0.46, 0.62, 0.70],
-    [CARD_ACTIVE_Y, CARD_ACTIVE_Y, CARD_SMALL_Y],
-    { ease: [FE, FE] }
-  );
-  const c3Opacity = useTransform(
-    scrollYProgress,
-    [0.46, 0.54, 0.62, 0.70, 0.86, 0.94],
-    [0, 1, 1, CARD_SMALL_OPACITY, CARD_SMALL_OPACITY, 0],
-    { ease: [FE, FE, FE, FE, FE] }
-  );
-  const c3TextOpacity = useTransform(
-    scrollYProgress,
-    [0.46, 0.54],
-    [0, 1],
-    { ease: FE }
-  );
-
-  const c3TitleSize = useTransform(scrollYProgress, [0.62, 0.70], [72, 50.463], { ease: FE });
-  const c3TitleTracking = useTransform(scrollYProgress, [0.62, 0.70], [-2.691, -1.8861], { ease: FE });
-  const c3NumberSize = useTransform(scrollYProgress, [0.62, 0.70], [14, 9.812], { ease: FE });
-  const c3TagSize = useTransform(scrollYProgress, [0.62, 0.70], [16, 11.214], { ease: FE });
-  const c3BorderW = useTransform(scrollYProgress, [0.62, 0.70], [0.721, 0.506], { ease: FE });
-  const c3TitleH = useTransform(scrollYProgress, [0.62, 0.70], [120.087, 84.165], { ease: FE });
-  const c3MetaPadX = useTransform(scrollYProgress, [0.62, 0.70], [62.045, 43.486], { ease: FE });
-  const c3MetaPadY = useTransform(scrollYProgress, [0.62, 0.70], [11.543, 8.09], { ease: FE });
-  const c3MetaGap = useTransform(scrollYProgress, [0.62, 0.70], [20.922, 14.664], { ease: FE });
-  const c3DividerH = useTransform(scrollYProgress, [0.62, 0.70], [18.758, 13.147], { ease: FE });
-  const c3CardPad = useTransform(scrollYProgress, [0.62, 0.70], [35.351, 24.777], { ease: FE });
-
-  // ── CARD 4 (Mineral Mama) ──
-  const c4X = useTransform(
-    scrollYProgress,
-    [0.62, 0.70, 0.78, 0.86, 0.94],
-    [CARD_OFFSCREEN_RIGHT, CARD_CENTER_X, CARD_CENTER_X, CARD_LEFT_X, CARD_FAR_LEFT_X],
-    { ease: [FE, FE, FE, FE] }
-  );
-  const c4W = useTransform(
-    scrollYProgress,
-    [0.62, 0.78, 0.86, 0.94],
-    [CARD_ACTIVE_W, CARD_ACTIVE_W, CARD_SMALL_W, CARD_SMALL_W],
-    { ease: [FE, FE, FE] }
-  );
-  const c4H = useTransform(
-    scrollYProgress,
-    [0.62, 0.78, 0.86, 0.94],
-    [CARD_ACTIVE_H, CARD_ACTIVE_H, CARD_SMALL_H, CARD_SMALL_H],
-    { ease: [FE, FE, FE] }
-  );
-  const c4Y = useTransform(
-    scrollYProgress,
-    [0.62, 0.78, 0.86],
-    [CARD_ACTIVE_Y, CARD_ACTIVE_Y, CARD_SMALL_Y],
-    { ease: [FE, FE] }
-  );
-  const c4Opacity = useTransform(
-    scrollYProgress,
-    [0.62, 0.70, 0.78, 0.86, 0.94],
-    [0, 1, 1, CARD_SMALL_OPACITY, 0],
-    { ease: [FE, FE, FE, FE] }
-  );
-  const c4TextOpacity = useTransform(
-    scrollYProgress,
-    [0.62, 0.70],
-    [0, 1],
-    { ease: FE }
-  );
-
-  // Card 4 shrinks and scales typography in unison with the other cards
-  const c4TitleSize = useTransform(scrollYProgress, [0.78, 0.86], [72, 50.463], { ease: FE });
-  const c4TitleTracking = useTransform(scrollYProgress, [0.78, 0.86], [-2.691, -1.8861], { ease: FE });
-  const c4NumberSize = useTransform(scrollYProgress, [0.78, 0.86], [14, 9.812], { ease: FE });
-  const c4TagSize = useTransform(scrollYProgress, [0.78, 0.86], [16, 11.214], { ease: FE });
-  const c4BorderW = useTransform(scrollYProgress, [0.78, 0.86], [0.721, 0.506], { ease: FE });
-  const c4TitleH = useTransform(scrollYProgress, [0.78, 0.86], [120.087, 84.165], { ease: FE });
-  const c4MetaPadX = useTransform(scrollYProgress, [0.78, 0.86], [62.045, 43.486], { ease: FE });
-  const c4MetaPadY = useTransform(scrollYProgress, [0.78, 0.86], [11.543, 8.09], { ease: FE });
-  const c4MetaGap = useTransform(scrollYProgress, [0.78, 0.86], [20.922, 14.664], { ease: FE });
-  const c4DividerH = useTransform(scrollYProgress, [0.78, 0.86], [18.758, 13.147], { ease: FE });
-  const c4CardPad = useTransform(scrollYProgress, [0.78, 0.86], [35.351, 24.777], { ease: FE });
+  const compact = useIsCompact();
+  const scrollYProgress = useSectionProgress(containerRef, "pinned");
 
   return (
     <div ref={containerRef} className="relative h-[1200vh] bg-[#f9f9f9]">
-      <div className="sticky top-0 h-screen w-full overflow-hidden flex items-center justify-center">
-        {/* Pixel-perfect scaled 1920×1080 Figma canvas */}
-        <div
-          className="relative w-[1920px] h-[1080px] shrink-0 select-none"
-          style={{ transform: `scale(${scale})`, transformOrigin: "center center" }}
-        >
-          {/* ── BACKGROUND LAYERS ── */}
-          {/* Unified background layer */}
-          <motion.div
-            className="absolute inset-0 z-10"
-            style={{
-              backgroundColor: bgColor,
-            }}
-          />
-
-          {/* ── TITLE: "Selected Work" ── */}
-          <motion.div
-            className="absolute z-20 left-0 w-full flex justify-center pointer-events-none"
-            style={{
-              top: 0,
-              y: titleY,
-              opacity: titleOpacity,
-            }}
-          >
-            <motion.div 
-              className="flex gap-[46px] font-['Satoshi',sans-serif] font-black leading-[1.1] whitespace-nowrap capitalize"
-              style={{ fontSize: titleFontSize, letterSpacing: titleLetterSpacing }}
-            >
-              <motion.span style={{ color: selectedColor }}>
-                Selected
-              </motion.span>
-              <span className="text-[#aeaeae]">Work</span>
-            </motion.div>
-          </motion.div>
-
-          {/* ── PROJECT CARDS ── */}
-          <div className="absolute inset-0 z-30">
-            {/* Card 1 — Bytkey */}
-            <ProjectCard
-              project={projects[0]}
-              x={c1X}
-              cardWidth={c1W}
-              cardHeight={c1H}
-              cardOpacity={c1Opacity}
-              cardY={c1Y}
-              textOpacity={c1TextOpacity}
-              titleSize={c1TitleSize}
-              titleTracking={c1TitleTracking}
-              numberSize={c1NumberSize}
-              tagSize={c1TagSize}
-              borderWidth={c1BorderW}
-              titleSectionH={c1TitleH}
-              metaPadX={c1MetaPadX}
-              metaPadY={c1MetaPadY}
-              metaGap={c1MetaGap}
-              dividerH={c1DividerH}
-              cardPad={c1CardPad}
-            />
-
-            {/* Card 2 — Voxworks */}
-            <ProjectCard
-              project={projects[1]}
-              x={c2X}
-              cardWidth={c2W}
-              cardHeight={c2H}
-              cardOpacity={c2Opacity}
-              cardY={c2Y}
-              textOpacity={c2TextOpacity}
-              titleSize={c2TitleSize}
-              titleTracking={c2TitleTracking}
-              numberSize={c2NumberSize}
-              tagSize={c2TagSize}
-              borderWidth={c2BorderW}
-              titleSectionH={c2TitleH}
-              metaPadX={c2MetaPadX}
-              metaPadY={c2MetaPadY}
-              metaGap={c2MetaGap}
-              dividerH={c2DividerH}
-              cardPad={c2CardPad}
-            />
-
-            {/* Card 3 — Citea */}
-            <ProjectCard
-              project={projects[2]}
-              x={c3X}
-              cardWidth={c3W}
-              cardHeight={c3H}
-              cardOpacity={c3Opacity}
-              cardY={c3Y}
-              textOpacity={c3TextOpacity}
-              titleSize={c3TitleSize}
-              titleTracking={c3TitleTracking}
-              numberSize={c3NumberSize}
-              tagSize={c3TagSize}
-              borderWidth={c3BorderW}
-              titleSectionH={c3TitleH}
-              metaPadX={c3MetaPadX}
-              metaPadY={c3MetaPadY}
-              metaGap={c3MetaGap}
-              dividerH={c3DividerH}
-              cardPad={c3CardPad}
-            />
-
-            {/* Card 4 — Mineral Mama */}
-            <ProjectCard
-              project={projects[3]}
-              x={c4X}
-              cardWidth={c4W}
-              cardHeight={c4H}
-              cardOpacity={c4Opacity}
-              cardY={c4Y}
-              textOpacity={c4TextOpacity}
-              titleSize={c4TitleSize}
-              titleTracking={c4TitleTracking}
-              numberSize={c4NumberSize}
-              tagSize={c4TagSize}
-              borderWidth={c4BorderW}
-              titleSectionH={c4TitleH}
-              metaPadX={c4MetaPadX}
-              metaPadY={c4MetaPadY}
-              metaGap={c4MetaGap}
-              dividerH={c4DividerH}
-              cardPad={c4CardPad}
-            />
-          </div>
-        </div>
+      <div className="sticky top-0 flex h-screen w-full items-center justify-center overflow-hidden bg-[#f9f9f9]">
+        {compact ? <WorkCompact p={scrollYProgress} /> : <WorkStage p={scrollYProgress} />}
       </div>
     </div>
   );
