@@ -536,14 +536,13 @@ const RAIL_Y = 966;
 /** Stage px for small text: the design size, but never under `min` CSS px once the stage is scaled down. */
 const legible = (design: number, min: number, scale: number) => Math.max(design, min / scale);
 
-function DeskHeading({ s, strong, weak, count }: { s: P; strong: string; weak: string; count?: boolean }) {
+function DeskHeading({ s, strong, weak }: { s: P; strong: string; weak: string }) {
   // centred → left-aligned at the margin without measuring: the anchor travels to the margin
   // while the heading's own -50% shift is let go
   const x = useGlide(s, LABEL, [960, M]);
   const y = useGlide(s, LABEL, [486, PLATE.y - LABEL_SIZE * 0.2]);
   const shift = useGlide(s, LABEL, ["-50%", "0%"]);
   const scale = useGlide(s, LABEL, [1, LABEL_SIZE / HEAD_SIZE]);
-  const countOpacity = useGlide(s, [LABEL[1] - 0.02, LABEL[1] + 0.03], [0, 1]);
   const promote = usePromote(s, LABEL[0] - 0.03, LABEL[1] + 0.01);
   const filter = useTravelBlur(s, 5);
   return (
@@ -559,14 +558,6 @@ function DeskHeading({ s, strong, weak, count }: { s: P; strong: string; weak: s
           <Rise s={s} range={[-0.46, -0.02]} color={weak}>
             Work
           </Rise>
-          {count && (
-            <motion.span
-              className="absolute left-full top-[0.16em] ml-[0.2em] text-[0.4em] font-medium leading-none tracking-normal"
-              style={{ opacity: countOpacity, color: weak }}
-            >
-              (0{COUNT})
-            </motion.span>
-          )}
         </motion.div>
       </motion.div>
     </StageCanvas>
@@ -609,7 +600,7 @@ function WorkStage({ s }: { s: P }) {
     <>
       <DeskHeading s={s} strong="#2c2c2c" weak="#aeaeae" />
       <Curtain p={s} range={CURTAIN} color="#030301" ease={easeSoft}>
-        <DeskHeading s={s} strong={INK} weak={DIM} count />
+        <DeskHeading s={s} strong={INK} weak={DIM} />
       </Curtain>
 
       <StageCanvas>

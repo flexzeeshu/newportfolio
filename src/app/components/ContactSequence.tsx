@@ -484,7 +484,7 @@ function ContactStage({ s, leaveOn }: { s: P; leaveOn: P }) {
         className="absolute inset-x-0 bottom-0 mx-auto flex max-w-[1920px] items-center justify-between pb-[max(clamp(20px,2.1vw,40px),env(safe-area-inset-bottom))] pl-[max(clamp(20px,5vw,96px),env(safe-area-inset-left))] pr-[max(clamp(20px,5vw,96px),env(safe-area-inset-right))] font-['Satoshi',sans-serif] font-medium text-[#2c2c2c]"
         style={{ ...w3, fontSize: `${Math.max(13, 20 * scale)}px` }}
       >
-        <div>© 2026 AWESOMAA1. All rights reserved.</div>
+        <div>© 2026 Zeeshan. All rights reserved.</div>
         <FooterNav className="flex gap-[clamp(18px,1.5vw,28px)]" />
       </motion.div>
     </>
@@ -591,7 +591,7 @@ function ContactCompact({ s, leaveOn }: { s: P; leaveOn: P }) {
         <motion.div className={`flex flex-col gap-2 pt-4 font-['Satoshi',sans-serif] text-[13px] font-medium text-[#2c2c2c] ${land ? "" : "mt-auto items-center text-center"}`} style={w3}>
           {/* below 768px the menu button in the top bar already carries the links: the footer is just the line below */}
           <FooterNav className="hidden gap-6 md:flex" />
-          <div className="opacity-70">© 2026 AWESOMAA1. All rights reserved.</div>
+          <div className="opacity-70">© 2026 Zeeshan. All rights reserved.</div>
         </motion.div>
       </div>
     </>
