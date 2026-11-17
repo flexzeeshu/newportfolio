@@ -1,6 +1,7 @@
 import { motion, useTransform, type MotionValue } from "motion/react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useIsCompact, useStageScale, useViewport, type SectionTimeline } from "../../lib/hooks";
-import { easeSoft, useGlide, useScene, usePromote } from "../../lib/motion";
+import { easeSoft, lerpKeys, useGlide, useScene, usePromote } from "../../lib/motion";
 import { EXPERTISE_MEDIA } from "../../lib/media";
 import { Curtain, Section, StageCanvas } from "./Stage";
 
@@ -196,19 +197,19 @@ function ExpertiseStage({ s }: { s: P }) {
 
 /* ───────────────────────── Compact (phones / portrait / short landscape) ───────────────────────── */
 
-function CompactHeadline({ s, strong, weak, land }: { s: P; strong: string; weak: string; land: boolean }) {
+const LABEL_SCALE = 0.46; // the headline's size once it has settled into a label
+
+function CompactHeadline({ s, strong, weak, y }: { s: P; strong: string; weak: string; y: MotionValue<number | string> }) {
   const lx = useGlide(s, ARRIVE, ["-110vw", "0vw"]);
   const rx = useGlide(s, ARRIVE, ["110vw", "0vw"]);
-  const scale = useGlide(s, SHRINK, [1, 0.46]);
-  // settles as a label just under the nav row
-  const y = useGlide(s, SHRINK, ["0svh", land ? "-27svh" : "-36svh"]);
+  const scale = useGlide(s, SHRINK, [1, LABEL_SCALE]);
   return (
     <div className="absolute inset-x-0 top-0 h-[100svh]">
       <motion.div
         className="absolute inset-x-0 top-1/2 -translate-y-1/2 px-[max(clamp(22px,7vw,64px),env(safe-area-inset-left))]"
-        style={{ y, scale, transformOrigin: "0% 50%" }}
+        style={{ y, scale, transformOrigin: "50% 50%" }}
       >
-        <div className="font-['Satoshi',sans-serif] text-[clamp(44px,min(13vw,10svh),120px)] font-black capitalize leading-[1.08] tracking-[-0.03em]">
+        <div className="flex flex-col items-center text-center font-['Satoshi',sans-serif] text-[clamp(44px,min(13vw,10svh),120px)] font-black capitalize leading-[1.08] tracking-[-0.03em]">
           <motion.p className="whitespace-nowrap" style={{ x: lx, color: strong }}>
             The stuff I'm
           </motion.p>
@@ -221,23 +222,58 @@ function CompactHeadline({ s, strong, weak, land }: { s: P; strong: string; weak
   );
 }
 
+/*
+ * Landscape (short phones, and 4:3 tablets / small laptop windows): the image sits beside the list.
+ * The settled label and the body are placed as one group, centred in the screen height below the
+ * nav row, so a tall landscape screen doesn't leave its bottom third empty. The body's height is
+ * measured (it depends on the type sizes), the label's is known from its font size.
+ */
+const NAV_ROOM = 76; // px kept clear for the nav row
+function useLandGroup(land: boolean, w: number, h: number) {
+  const body = useRef<HTMLDivElement>(null);
+  const [bodyH, setBodyH] = useState(0);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || !land) return;
+    const ro = new ResizeObserver(() => setBodyH(el.offsetHeight));
+    ro.observe(el);
+    setBodyH(el.offsetHeight);
+    return () => ro.disconnect();
+  }, [land]);
+  const font = Math.min(120, Math.max(44, Math.min(0.13 * w, 0.1 * h)));
+  const labelH = font * 2 * 1.08 * LABEL_SCALE;
+  const gap = Math.min(28, Math.max(12, 0.03 * h));
+  const groupH = labelH + gap + bodyH;
+  const top = Math.max(NAV_ROOM, (h - groupH) / 2);
+  return { body, labelY: top + labelH / 2 - h / 2, bodyTop: top + labelH + gap };
+}
+
 function ExpertiseCompact({ s }: { s: P }) {
-  const { w, h } = useViewport();
-  // landscape phones: image beside the list, the stacked layout is taller than the screen
+  const { w, h, sh } = useViewport();
+  // landscape: image beside the list, the stacked layout is taller than the screen
   const land = w / h >= 1;
   const bodyOpacity = useGlide(s, BODY, [0, 1]);
   const bodyY = useGlide(s, [SHRINK[0], BODY[1]], ["10svh", "0svh"]);
+  // laid out in the always-visible height (the headline box is 100svh tall)
+  const group = useLandGroup(land, w, sh);
+  const labelY = useRef(group.labelY);
+  labelY.current = group.labelY;
+  // settles as a label just under the nav row (portrait), or atop the centred group (landscape)
+  const portraitY = useGlide(s, SHRINK, ["0svh", "-36svh"]);
+  const landY = useTransform(s, (v) => lerpKeys(v, SHRINK, [0, labelY.current], easeSoft));
+  const y = land ? landY : portraitY;
 
   return (
     <>
-      <CompactHeadline s={s} strong="#2c2c2c" weak="#aeaeae" land={land} />
+      <CompactHeadline s={s} strong="#2c2c2c" weak="#aeaeae" y={y} />
       <Curtain p={s} range={CURTAIN} color="#0c0c0c" ease={easeSoft}>
-        <CompactHeadline s={s} strong="#fffff9" weak="#6f6f6c" land={land} />
+        <CompactHeadline s={s} strong="#fffff9" weak="#6f6f6c" y={y} />
       </Curtain>
 
       <motion.div
-        className={`absolute inset-x-0 mx-auto flex gap-[clamp(12px,3svh,28px)] px-[max(clamp(22px,7vw,64px),env(safe-area-inset-left))] ${land ? "top-[30svh] flex-row items-start gap-[5vw]" : "top-[21svh] max-w-[620px] flex-col"}`}
-        style={{ opacity: bodyOpacity, y: bodyY }}
+        ref={group.body}
+        className={`absolute inset-x-0 mx-auto flex gap-[clamp(12px,3svh,28px)] px-[max(clamp(22px,7vw,64px),env(safe-area-inset-left))] ${land ? "max-w-[1200px] flex-row items-center gap-[5vw]" : "top-[21svh] max-w-[620px] flex-col"}`}
+        style={{ opacity: bodyOpacity, y: bodyY, top: land ? group.bodyTop : undefined }}
       >
         <Film s={s} sizes={land ? "40vw" : "min(576px, 86vw)"} className={land ? "aspect-[593/417] max-h-[60svh] w-[40vw] shrink-0" : "aspect-[593/417] max-h-[31svh] w-full"} />
 
