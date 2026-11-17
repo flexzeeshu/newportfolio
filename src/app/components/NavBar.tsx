@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { scroller } from "../../lib/scroller";
@@ -6,7 +6,7 @@ import { EASE_OUT } from "../../lib/motion";
 import { NAV_TARGETS, navAt, sectionEl, sectionY, toneAt, type NavId, type Tone } from "../../lib/sections";
 
 const LINKS: { id: NavId; label: string }[] = [
-  { id: "index", label: "Index" },
+  { id: "index", label: "Home" },
   { id: "about", label: "About" },
   { id: "work", label: "Work" },
   { id: "contact", label: "Contact" },
@@ -38,8 +38,10 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
   const [hidden, setHidden] = useState(false);
   const [tone, setTone] = useState<Tone>("dark");
   const [veil, setVeil] = useState(false);
+  const [open, setOpen] = useState(false);
   const busy = useRef(false);
   const navRef = useRef<HTMLElement>(null);
+  const burgerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let raf = 0;
@@ -50,7 +52,8 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
       setActive(navAt(y));
       setTone(toneAt(y, row));
       // tuck away for the final contact frame (it carries its own footer nav)
-      setHidden(y >= sectionY("contact", 0.42));
+      // (below 768px the bar is just the logo and the menu button: it stays, so the menu is always reachable)
+      setHidden(y >= sectionY("contact", 0.42) && window.innerWidth >= 768);
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update);
@@ -93,6 +96,39 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
 
   const shown = ready && !hidden;
 
+  // The small-screen menu: scroll is held while it is open, Escape closes it, and it
+  // closes itself when the screen grows past the point where the full nav is shown.
+  useEffect(() => {
+    if (!open) return;
+    const html = document.documentElement;
+    const prev = html.style.overflow;
+    html.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        burgerRef.current?.focus();
+      }
+    };
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onMq = () => mq.matches && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    mq.addEventListener("change", onMq);
+    return () => {
+      html.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+      mq.removeEventListener("change", onMq);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (!shown) setOpen(false);
+  }, [shown]);
+
+  const pick = (id: NavId) => {
+    setOpen(false);
+    // let the menu start closing under the veil's dip, then jump
+    go(id);
+  };
+
   return (
     <>
       <motion.div
@@ -102,6 +138,71 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
         animate={{ opacity: veil ? 1 : 0 }}
         transition={{ duration: veil ? VEIL_IN : VEIL_OUT, ease: EASE_OUT }}
       />
+
+      {/* Menu panel. Not inside the nav: the nav carries a transform, which would make this "fixed" panel relative to it. */}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            id="site-menu"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu"
+            data-lenis-prevent
+            className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#0b0b0a] pb-[max(clamp(10px,1.6svh,18px),env(safe-area-inset-bottom))] pl-[max(clamp(20px,3.125vw,60px),env(safe-area-inset-left))] pr-[max(clamp(20px,3.125vw,60px),env(safe-area-inset-right))] pt-[calc(max(clamp(18px,2.5vw,48px),env(safe-area-inset-top)+10px)+clamp(52px,6.2vw,60px))] text-[#fffff9]"
+            initial={{ clipPath: "inset(0 0 100% 0)" }}
+            animate={{ clipPath: "inset(0 0 0% 0)" }}
+            exit={{ clipPath: "inset(0 0 100% 0)", transition: { duration: 0.45, ease: EASE_OUT } }}
+            transition={{ duration: 0.6, ease: EASE_OUT }}
+          >
+            {/* four ruled rows that share the height: a hairline above each, one under the last */}
+            <ul className="m-0 flex list-none flex-col p-0 font-['Satoshi',sans-serif] [--t:clamp(38px,min(13vw,8.5svh),104px)]">
+              {LINKS.map(({ id, label }, i) => (
+                <li key={id} className="relative flex h-[calc(var(--t)*1.9)] shrink-0">
+                  <motion.span
+                    aria-hidden
+                    className="absolute inset-x-0 top-0 h-px origin-left bg-[#fffff9]/[0.16]"
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: 1, transition: { duration: 0.9, ease: EASE_OUT, delay: 0.1 + i * 0.07 } }}
+                  />
+                  {i === LINKS.length - 1 && (
+                    <motion.span
+                      aria-hidden
+                      className="absolute inset-x-0 bottom-0 h-px origin-left bg-[#fffff9]/[0.16]"
+                      initial={{ scaleX: 0 }}
+                      animate={{ scaleX: 1, transition: { duration: 0.9, ease: EASE_OUT, delay: 0.1 + LINKS.length * 0.07 } }}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => pick(id)}
+                    aria-current={active === id ? "page" : undefined}
+                    className="group relative flex h-full w-full items-end overflow-hidden pb-[calc(var(--t)*0.48)] text-left"
+                  >
+                    <motion.span
+                      className="flex w-full items-end"
+                      initial={{ y: "110%" }}
+                      animate={{ y: "0%", transition: { duration: 0.8, ease: EASE_OUT, delay: 0.18 + i * 0.07 } }}
+                      exit={{ y: "110%", transition: { duration: 0.25 } }}
+                    >
+                      <span className="w-[clamp(30px,9vw,72px)] shrink-0 pb-[calc(var(--t)*0.09-0.2em)] text-[clamp(11px,3vw,13px)] font-medium leading-none tabular-nums tracking-[0.04em] opacity-55">
+                        0{i + 1}
+                      </span>
+                      <span
+                        className={cn(
+                          "block text-[length:var(--t)] font-black capitalize leading-[0.95] tracking-[-0.035em] transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] group-focus-visible:translate-x-[0.06em] group-focus-visible:opacity-100 [@media(hover:hover)]:group-hover:translate-x-[0.08em] [@media(hover:hover)]:group-hover:opacity-100",
+                          active === id ? "opacity-100" : "opacity-65"
+                        )}
+                      >
+                        {label}
+                      </span>
+                    </motion.span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <motion.nav
         ref={navRef}
@@ -115,7 +216,8 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
         {...(!shown ? { inert: "" } : {})}
         className={cn(
           "pointer-events-none fixed left-0 top-0 z-50 w-full transition-colors duration-300 ease-out",
-          tone === "light" ? "text-[#030301]" : "text-[#fffff9]"
+          // over the open menu the ink is always light, whatever page is behind it
+          tone === "light" && !open ? "text-[#030301]" : "text-[#fffff9]"
         )}
       >
         <div className="mx-auto flex w-full max-w-[1920px] items-center justify-between pb-[clamp(16px,2vw,40px)] pl-[max(clamp(20px,3.125vw,60px),env(safe-area-inset-left))] pr-[max(clamp(20px,3.125vw,60px),env(safe-area-inset-right))] pt-[max(clamp(18px,2.5vw,48px),calc(env(safe-area-inset-top)+10px))]">
@@ -139,7 +241,8 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
             </svg>
           </button>
 
-          <ul className="pointer-events-auto flex items-center gap-[clamp(16px,4.2vw,80px)] font-['Satoshi',sans-serif] text-[clamp(11px,0.85vw,16px)] font-black uppercase tracking-wider">
+          {/* type sits on the buttons themselves: the theme's base button style (16px / 500) beat anything inherited from here */}
+          <ul className="pointer-events-auto hidden items-center gap-[clamp(14px,1.5vw,28px)] font-['Satoshi',sans-serif] md:flex">
             {LINKS.map(({ id, label }) => {
               const on = active === id;
               return (
@@ -149,16 +252,18 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
                     onClick={() => go(id)}
                     aria-current={on ? "page" : undefined}
                     className={cn(
-                      "nav-hit group relative block rounded-sm py-2 transition-opacity duration-200 ease-out hover:opacity-100",
-                      on ? "opacity-100" : "opacity-55"
+                      "nav-hit group relative block rounded-sm py-2 text-[clamp(14px,1.2vw,20px)] leading-none tracking-[0.005em] transition-opacity duration-200 ease-out hover:opacity-100",
+                      on ? "font-bold opacity-100" : "font-normal opacity-60"
                     )}
                   >
-                    {label}
+                    <span className="nav-label" data-label={label}>
+                      {label}
+                    </span>
                     {/* active marker: transform-only; previews at a third on hover */}
                     <span
                       aria-hidden
                       className={cn(
-                        "absolute inset-x-0 bottom-0.5 h-px origin-left bg-current transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                        "absolute inset-x-0 -bottom-0.5 h-[1.5px] origin-left bg-current transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]",
                         on ? "scale-x-100" : "scale-x-0 group-hover:scale-x-[0.35]"
                       )}
                     />
@@ -167,6 +272,32 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
               );
             })}
           </ul>
+
+          {/* below 768px the four links live in the menu */}
+          <button
+            ref={burgerRef}
+            type="button"
+            aria-label={open ? "Close menu" : "Open menu"}
+            aria-expanded={open}
+            aria-controls="site-menu"
+            onClick={() => setOpen((o) => !o)}
+            className="nav-hit pointer-events-auto relative -mr-2 flex h-11 w-11 items-center justify-center rounded-sm md:hidden"
+          >
+            <motion.span
+              aria-hidden
+              className="absolute left-1/2 top-1/2 -ml-[11px] -mt-[1px] block h-[2px] w-[22px] rounded-full bg-current"
+              initial={false}
+              animate={{ y: open ? 0 : -4, rotate: open ? 45 : 0 }}
+              transition={{ duration: 0.4, ease: EASE_OUT }}
+            />
+            <motion.span
+              aria-hidden
+              className="absolute left-1/2 top-1/2 -ml-[11px] -mt-[1px] block h-[2px] w-[22px] rounded-full bg-current"
+              initial={false}
+              animate={{ y: open ? 0 : 4, rotate: open ? -45 : 0 }}
+              transition={{ duration: 0.4, ease: EASE_OUT }}
+            />
+          </button>
         </div>
       </motion.nav>
     </>

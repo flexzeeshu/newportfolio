@@ -93,3 +93,22 @@ button:focus-visible {
     transition-duration: 0ms;
   }
 }
+
+/*
+ * Nav labels: the current section is bold, the rest are a lighter weight. Changing weight changes a
+ * word's width, which would nudge its neighbours on every section change — so the label reserves
+ * the bold width with an invisible copy of itself (data-label), and the row never moves.
+ */
+.nav-label {
+  display: inline-grid;
+  transition: font-weight 200ms ease-out;
+}
+.nav-label::after {
+  content: attr(data-label);
+  font-weight: 700;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
