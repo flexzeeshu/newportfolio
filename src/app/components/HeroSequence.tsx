@@ -4,7 +4,7 @@ import type { SectionTimeline } from "../../lib/hooks";
 import { scroller } from "../../lib/scroller";
 import { EASE, EASE_OUT } from "../../lib/motion";
 import { Section } from "./Stage";
-import imgHero from "figma:asset/f86da7fd626a01ceb96b847d0ceddf1eb065f3fd.webp";
+import imgHero from "../../assets/hero-portrait.webp";
 
 /* ════════════════════════════════════════════════════════════════════
  * HERO
@@ -21,9 +21,19 @@ import imgHero from "figma:asset/f86da7fd626a01ceb96b847d0ceddf1eb065f3fd.webp";
  * and "Who I am" slides over it (see Section).
  * ════════════════════════════════════════════════════════════════════ */
 
-// natural size of the optimized hero photo
-const NAT_W = 2560;
-const NAT_H = 1237;
+// natural size of the hero photo
+const NAT_W = 1672;
+const NAT_H = 941;
+/*
+ * The photo is 16:9 and the head sits near its top. On a wider-than-16:9 window
+ * (a browser on a 1080p screen is ~2:1) a centred crop would shave the space
+ * above the hair to almost nothing, so only this share of the overflow comes
+ * off the top; the rest comes off the bottom (0.5 = centred).
+ */
+const HEADROOM = 0.25;
+
+/** CSS for the photo's top edge: minus HEADROOM of whatever overflows the viewport vertically. */
+const HERO_TOP = `((100vh - max(100vw * ${NAT_H / NAT_W}, 100vh)) * ${HEADROOM})`;
 
 // beat durations (s)
 const D1 = 0.8; // → small window
@@ -49,9 +59,15 @@ function buildFrames(): Frames {
     const x = (vw - w) / 2;
     return `inset(${y}px ${x}px ${y}px ${x}px)`;
   };
+  const full = Math.max(vw / NAT_W, vh / NAT_H);
+  // The photo is scaled about the row that sits on the viewport's centre line. With the
+  // crop biased towards the bottom that row is above the photo's middle, so a centred
+  // window has to be covered by the *shorter* reach from it (to the photo's top edge).
+  const over = NAT_H * full - vh;
+  const row = (vh / 2 + over * HEADROOM) / full;
+  const reach = Math.min(row, NAT_H - row);
   // cover-fit scale of the photo for a window, relative to full-bleed
-  const cover = (w: number, h: number) => Math.max(w / NAT_W, h / NAT_H);
-  const full = cover(vw, vh);
+  const cover = (w: number, h: number) => Math.max(w / NAT_W, (h / (2 * reach)) * 1.002);
   const ratio = (w: number, h: number) => cover(w, h) / full;
 
   const r1 = ratio(w1, h1);
@@ -235,11 +251,15 @@ function HeroStage({ t, play }: { t: SectionTimeline; play: boolean }) {
             decoding="async"
             {...({ fetchpriority: "high" } as Record<string, string>)}
             draggable={false}
-            className="pointer-events-none absolute left-1/2 top-1/2 max-w-none -translate-x-1/2 -translate-y-1/2 select-none"
+            className="pointer-events-none absolute left-1/2 max-w-none -translate-x-1/2 select-none"
             style={{
               // always at least cover-size for the viewport; scaled down by the reveal
               width: `max(100%, calc(100vh * ${NAT_W / NAT_H}))`,
               height: "auto",
+              // HEADROOM of the vertical overflow is cropped off the top (none when the photo is height-bound)
+              top: `calc(${HERO_TOP})`,
+              // the reveal scales about the viewport's centre line, wherever that falls on the photo
+              transformOrigin: `50% calc(50vh - ${HERO_TOP})`,
               transform: "scale(0.1)",
             }}
           />
