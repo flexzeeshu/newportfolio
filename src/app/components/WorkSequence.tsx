@@ -1,20 +1,22 @@
 import {
+  animate,
   cubicBezier,
   motion,
   useMotionValue,
   useMotionValueEvent,
+  useReducedMotion,
   useSpring,
   useTransform,
   type MotionStyle,
   type MotionValue,
 } from "motion/react";
-import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { useGlyphs } from "../../lib/glyphs";
 import { useIsCompact, useStageScale, useViewport, type SectionTimeline } from "../../lib/hooks";
 import { easeOut, easeSoft, lerpKeys, useGlide, useScene, usePromote } from "../../lib/motion";
 import { WORK_MEDIA } from "../../lib/media";
 import { scroller } from "../../lib/scroller";
-import { SECTIONS, sectionY } from "../../lib/sections";
+import { SECTIONS, WORK, sectionY, setWorkPlay, workScrollV } from "../../lib/sections";
 import { Curtain, Section, StageCanvas } from "./Stage";
 
 /* ════════════════════════════════════════════════════════════════════
@@ -28,12 +30,17 @@ import { Curtain, Section, StageCanvas } from "./Stage";
  * the plate's edge and changes ink there (dim on the page, white on the
  * image) — the same edge-flip the site's curtains use, held still.
  *
+ * In scene units (see WORK in lib/sections.ts for how they map to the scroll):
+ *
  *  -1 → 0  "Selected Work" rises out of a mask on the incoming page
- *  0.03    a black curtain rises, the heading inverts at its edge
- *  0.08    the heading travels up-left and settles as the section label
- *  0.10 …  one beat per project, every 0.22: strips wipe up left → right,
- *          the old name rolls out, the new one rolls in, the counter turns,
- *          the progress line advances a quarter
+ *   0      the pin starts the opening, a ~2 s timed play (not scrubbed):
+ *  0.02    a black curtain rises, the heading inverts at its edge
+ *  0.07    the heading travels up-left (blurred while it moves) and settles
+ *          as the section label
+ *  0.10    the first project wipes in; index, rail and progress line arrive
+ *  0.30 …  one beat per further project, on the scroll: strips wipe up
+ *          left → right, the old name rolls out, the new one rolls in, the
+ *          counter turns, the progress line advances a quarter
  *  0.84    the last project holds until Contact slides over it
  *
  * Every move is a transform. A strip is the Curtain trick at small scale: a
@@ -76,10 +83,10 @@ const projects = [
 const COUNT = projects.length;
 const LAST = COUNT - 1;
 
-/* ── Timeline (pinned progress) ── */
-const CURTAIN: [number, number] = [0.03, 0.12];
-const LABEL = [0.08, 0.17]; //   heading → section label
-const CHROME = [0.13, 0.2]; //   index, rail and progress line arrive
+/* ── Timeline (scene units; everything up to WORK.intro plays on a clock) ── */
+const CURTAIN: [number, number] = [0.02, 0.07];
+const LABEL = [0.07, 0.135]; //  heading → section label
+const CHROME = [0.12, 0.18]; //  index, rail and progress line arrive
 const TS = [0.1, 0.3, 0.52, 0.74]; // project i starts arriving
 const D = 0.1; //                one change, start to finish
 const WIPE = 0.06; //            one strip of the shutter; the rest of D is the stagger
@@ -109,7 +116,16 @@ function useActive(s: P) {
   return active;
 }
 
-const jumpTo = (i: number) => scroller.scrollTo(sectionY("work", SECTIONS.work.snaps[i + 1]), { duration: 1100 });
+const jumpTo = (i: number) => scroller.scrollTo(sectionY("work", SECTIONS.work.snaps[i]), { duration: 1100 });
+
+/** Blur on the heading while it travels into the label (the Expertise headline does the same): none at rest. */
+function useTravelBlur(s: P, peak: number) {
+  return useTransform(s, (v) => {
+    const k = easeSoft(Math.min(1, Math.max(0, (v - LABEL[0]) / (LABEL[1] - LABEL[0]))));
+    const b = peak * Math.sin(Math.PI * k);
+    return b < 0.05 ? "none" : `blur(${b.toFixed(2)}px)`;
+  });
+}
 
 /** Keyframes whose px values come from the current layout: read live, never stale after a resize. */
 function useKeys(s: P, keys: number[], vals: number[]) {
@@ -502,12 +518,13 @@ function DeskHeading({ s, strong, weak, count }: { s: P; strong: string; weak: s
   const scale = useGlide(s, LABEL, [1, LABEL_SIZE / HEAD_SIZE]);
   const countOpacity = useGlide(s, [LABEL[1] - 0.02, LABEL[1] + 0.03], [0, 1]);
   const promote = usePromote(s, LABEL[0] - 0.03, LABEL[1] + 0.01);
+  const filter = useTravelBlur(s, 5);
   return (
     <StageCanvas>
       <motion.div className="absolute left-0 top-0" style={{ x, y, willChange: promote }}>
         <motion.div
           className="relative flex gap-[46px] whitespace-nowrap font-['Satoshi',sans-serif] font-black capitalize leading-[1.1] tracking-[-0.02em]"
-          style={{ fontSize: HEAD_SIZE, x: shift, scale, transformOrigin: "0 0" }}
+          style={{ fontSize: HEAD_SIZE, x: shift, scale, filter, transformOrigin: "0 0" }}
         >
           <Rise s={s} range={[-0.56, -0.12]} color={strong}>
             Selected
@@ -648,11 +665,12 @@ function CompactHeading({ s, b, strong, weak }: { s: P; b: Box; strong: string; 
   const scale = useKeys(s, LABEL, [1, b.label / size]);
   const shift = useGlide(s, LABEL, ["-50%", "0%"]);
   const promote = usePromote(s, LABEL[0] - 0.03, LABEL[1] + 0.01);
+  const filter = useTravelBlur(s, 4);
   return (
     <motion.div className="absolute left-0 top-0" style={{ x, y, willChange: promote }}>
       <motion.div
         className="flex gap-[0.3em] whitespace-nowrap font-['Satoshi',sans-serif] font-black capitalize leading-[1.1] tracking-[-0.03em]"
-        style={{ fontSize: size, x: shift, scale, transformOrigin: "0 0" }}
+        style={{ fontSize: size, x: shift, scale, filter, transformOrigin: "0 0" }}
       >
         <Rise s={s} range={[-0.56, -0.12]} color={strong}>
           Selected
@@ -733,9 +751,82 @@ function WorkCompact({ s }: { s: P }) {
   );
 }
 
+/* ───────────────────────── The timed opening ───────────────────────── */
+
+const INTRO_S = WORK.intro / WORK.perSecond; // seconds the opening takes (~2.1)
+const REWIND = 1.8; // × speed going back
+
+/**
+ * Seconds into the opening. Starts the moment the section pins ("Selected
+ * Work" has risen on the light page), rewinds once the scroll goes back far
+ * enough that the heading starts sinking, and snaps home if the page is left
+ * well upward while a rewind is still running. Landing past the opening (a
+ * reload, the Work link) shows it finished.
+ */
+function useOpeningClock(scene: P) {
+  const clock = useMotionValue(0);
+  const reduce = useReducedMotion();
+  const dir = useRef<"in" | "out">("out");
+  const run = useRef<{ stop: () => void } | null>(null);
+
+  const go = (to: number) => {
+    run.current?.stop();
+    const from = clock.get();
+    const duration = Math.abs(to - from) / (to > from ? 1 : REWIND);
+    if (reduce || duration < 0.01) clock.set(to);
+    else run.current = animate(clock, to, { duration, ease: "linear" });
+  };
+  const check = (v: number) => {
+    if (v >= 0 && dir.current !== "in") {
+      dir.current = "in";
+      go(INTRO_S);
+    } else if (v < WORK.off && dir.current === "in") {
+      dir.current = "out";
+      go(0);
+    }
+    if (v < WORK.home && clock.get() > 0) {
+      run.current?.stop();
+      clock.set(0);
+    }
+  };
+  useMotionValueEvent(scene, "change", check);
+  useEffect(() => {
+    const v = scene.get();
+    if (v > 0 && workScrollV(v) > WORK.intro + 0.01) {
+      dir.current = "in";
+      clock.set(INTRO_S);
+    } else check(v);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useMotionValueEvent(clock, "change", (c) => setWorkPlay(Math.min(WORK.intro, c * WORK.perSecond)));
+  useEffect(
+    () => () => {
+      run.current?.stop();
+      setWorkPlay(0);
+    },
+    []
+  );
+  return clock;
+}
+
+/**
+ * Scene units from the slide-in (scroll), the timed opening (clock) and the
+ * project beats after it (scroll). The opening and the scroll past it are
+ * added, so scrolling on before the opening has finished never jumps.
+ */
+function useWorkScene(t: SectionTimeline) {
+  const scene = useScene(t);
+  const clock = useOpeningClock(scene);
+  return useTransform([scene, clock], ([v, c]: number[]) => {
+    const opening = Math.min(WORK.intro, c * WORK.perSecond);
+    // back in the slide-in: the heading's own rise, unless the opening is still rewinding over it
+    if (v < 0) return opening > 0 ? opening : v;
+    return opening + Math.max(0, workScrollV(v) - WORK.intro);
+  });
+}
+
 function WorkScene({ t }: { t: SectionTimeline }) {
   const compact = useIsCompact();
-  const s = useScene(t);
+  const s = useWorkScene(t);
   return compact ? <WorkCompact s={s} /> : <WorkStage s={s} />;
 }
 

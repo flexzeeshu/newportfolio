@@ -141,6 +141,43 @@ const REVEAL_DARK_AT = REVEAL.curtain[0] + (REVEAL.curtain[1] - REVEAL.curtain[0
 const expBeat = (k: number) => EXP.beats[k] + EXP.step + 0.2;
 
 /**
+ * Selected Work is authored in its own scene units, `V` (0 → 1; the project
+ * beats sit at 0.1 · 0.3 · 0.52 · 0.74, see WorkSequence). Its opening, up to
+ * the first project having fully arrived (`intro`), is not scrubbed: once
+ * "Selected Work" has risen on the light page the pin starts a timed play
+ * (`perSecond` scene units a second, ~2 s), like the Expertise hand-off: the
+ * page turns black, the heading becomes the label, the first project wipes
+ * in. The scroll keeps its old pace for everything after (`later` screens per
+ * scene unit), and gets only a short stretch (`rest` screens) for the opening.
+ */
+export const WORK = {
+  intro: 0.23,
+  perSecond: 1 / 9,
+  rest: 0.55,
+  later: 11,
+  /** back this far into the slide-in (scene units, the seam is -1 → 0) a running rewind snaps home */
+  home: -0.3,
+  /** the rewind starts once the heading starts going back down */
+  off: -0.04,
+};
+const WORK_RANGE = WORK.rest + (1 - WORK.intro) * WORK.later;
+/** Scene units reached by the scroll alone at pinned progress `p` (the opening part is the timed play's to draw). */
+export function workScrollV(p: number) {
+  const x = p * WORK_RANGE;
+  return x <= WORK.rest ? (x / WORK.rest) * WORK.intro : WORK.intro + (x - WORK.rest) / WORK.later;
+}
+/** Pinned progress at which the scroll reaches scene units `v`. */
+const workP = (v: number) => (v <= WORK.intro ? (v / WORK.intro) * WORK.rest : WORK.rest + (v - WORK.intro) * WORK.later) / WORK_RANGE;
+
+/** How far the timed opening of Selected Work is, in scene units; WorkSequence writes it and fires "portfolio:work". */
+export const workPlay = { at: 0 };
+export function setWorkPlay(at: number) {
+  if (at === workPlay.at) return;
+  workPlay.at = at;
+  window.dispatchEvent(new Event("portfolio:work"));
+}
+
+/**
  * Where Contact's timed transition is, in its authored progress. ContactSequence writes it on every
  * frame of the play and fires "portfolio:contact" so the nav can re-read its tone and visibility.
  */
@@ -175,11 +212,12 @@ export const SECTIONS: Record<SectionId, Spec> = {
     snaps: [0, 0.33, 0.64, 1],
     tone: () => "light",
   },
-  // title · one beat per project
+  // one beat per project (the light heading plays straight on into the first one, so it is not a beat of its own)
   work: {
-    screens: 12,
-    snaps: [0, 0.235, 0.455, 0.675, 0.92],
-    tone: (p) => (p < 0.11 ? "light" : "dark"), // the curtain reaches the nav row at the end of its rise (0.12)
+    screens: WORK_RANGE + 1,
+    snaps: [0.235, 0.455, 0.675, 0.92].map(workP),
+    // the curtain (0.02 → 0.07 of the opening) reaches the nav row at the end of its rise
+    tone: () => (workPlay.at < 0.065 ? "light" : "dark"),
   },
   // intro over the photo · final frame
   // the photo → card move is a 2 s timed play (see ContactSequence), so the scroll only has to trigger it
@@ -194,7 +232,7 @@ export const SECTIONS: Record<SectionId, Spec> = {
 export const NAV_TARGETS = {
   index: ["hero", 0],
   about: ["about", fromWho(whoBeat(0))],
-  work: ["work", 0.235],
+  work: ["work", workP(0.235)],
   contact: ["contact", 1],
 } as const satisfies Record<string, readonly [SectionId, number]>;
 export type NavId = keyof typeof NAV_TARGETS;

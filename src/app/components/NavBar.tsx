@@ -62,8 +62,9 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
     window.addEventListener("portfolio:contact", onScroll);
-    // the Expertise reveal turns the page black on a timer too
+    // the Expertise and Selected Work openings turn the page black on a timer too
     window.addEventListener("portfolio:expertise", onScroll);
+    window.addEventListener("portfolio:work", onScroll);
     update();
     return () => {
       if (raf) cancelAnimationFrame(raf);
@@ -71,6 +72,7 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
       window.removeEventListener("resize", onScroll);
       window.removeEventListener("portfolio:contact", onScroll);
       window.removeEventListener("portfolio:expertise", onScroll);
+      window.removeEventListener("portfolio:work", onScroll);
     };
   }, []);
 
