@@ -5,6 +5,7 @@ import { NavBar } from "./components/NavBar";
 import { HeroSequence } from "./components/HeroSequence";
 import { WhoSequence } from "./components/WhoSequence";
 import { ExpertiseSequence } from "./components/ExpertiseSequence";
+import { StatementSequence } from "./components/StatementSequence";
 import { WorkSequence } from "./components/WorkSequence";
 import { ContactSequence } from "./components/ContactSequence";
 import { SplashScreen } from "./components/SplashScreen";
@@ -146,6 +147,7 @@ export default function App() {
             <HeroSequence play={released} />
             <WhoSequence />
             <ExpertiseSequence />
+            <StatementSequence />
             <WorkSequence />
             <ContactSequence />
           </main>

@@ -13,7 +13,7 @@ import { stageHeight } from "./hooks";
  * sticky stage is held), the same value its timeline is authored in.
  * ════════════════════════════════════════════════════════════════════ */
 
-export type SectionId = "hero" | "about" | "expertise" | "work" | "contact";
+export type SectionId = "hero" | "about" | "expertise" | "statement" | "work" | "contact";
 /** Tone of the background under the nav: "light" → nav draws dark ink. */
 export type Tone = "light" | "dark";
 
@@ -25,7 +25,7 @@ type Spec = {
   tone: (p: number) => Tone;
 };
 
-export const ORDER: SectionId[] = ["hero", "about", "expertise", "work", "contact"];
+export const ORDER: SectionId[] = ["hero", "about", "expertise", "statement", "work", "contact"];
 
 /**
  * Who I am is authored in *screens of scroll* (1 = one viewport of wheel
@@ -75,6 +75,12 @@ export const SECTIONS: Record<SectionId, Spec> = {
     screens: 7.5,
     snaps: [0, 0.32, 0.545, 0.725, 0.92],
     tone: (p) => (p < 0.13 ? "light" : "dark"), // the curtain reaches the nav row at the end of its rise (0.14)
+  },
+  // one sentence crossing a light page: start · two rests on the way · the full stop
+  statement: {
+    screens: 5,
+    snaps: [0, 0.33, 0.64, 1],
+    tone: () => "light",
   },
   // title · one beat per project
   work: {
