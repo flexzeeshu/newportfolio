@@ -26,9 +26,9 @@ import { Curtain, Section, StageCanvas } from "./Stage";
  * put and its image changes through a shutter of vertical strips that rise in
  * a wave, while the project name rolls letter by letter.
  *
- * The name is set larger than the space beside the plate, so it runs across
- * the plate's edge and changes ink there (dim on the page, white on the
- * image) — the same edge-flip the site's curtains use, held still.
+ * The name sits inside the plate, bottom-left over the image's shade, at one
+ * size for every project (the size the longest name fits at), so it never
+ * straddles the plate's edge and never changes size between projects.
  *
  * In scene units (see WORK in lib/sections.ts for how they map to the scroll):
  *
@@ -189,6 +189,17 @@ function TitleLine({ s, i, color, size }: { s: P; i: number; color: string; size
   );
 }
 
+/**
+ * One type size for every project name: the size at which the longest name
+ * fills `room` px, but never over `max`. (Sized per name, a short name was set
+ * far larger than a long one and the plate's type jumped between projects.)
+ */
+function useTitleSize(room: number, max: number) {
+  // fixed-length list: one measurement per project
+  const widths = projects.map((pr) => useGlyphs(pr.title, TRACK).width); // eslint-disable-line react-hooks/rules-of-hooks
+  return Math.floor(Math.min(max, room / Math.max(...widths)));
+}
+
 /** A word that rises out of a mask (the heading's entrance during the seam). */
 function Rise({ s, range, color, children }: { s: P; range: number[]; color: string; children: string }) {
   const y = useTransform(s, range, ["104%", "0%"], { ease: easeOut });
@@ -244,14 +255,22 @@ function useCover(s: P, i: number) {
   return { scale, y, willChange };
 }
 
-/** "View" disc that trails the pointer over the plate (mouse only). */
+/**
+ * "View project" pill that trails the pointer over the plate (mouse only). It
+ * grows in from 60% as it fades in (never from a dot), follows closely enough
+ * to feel attached, and dips slightly while the button is held.
+ */
 function useCursor() {
   const x = useMotionValue(0);
   const y = useMotionValue(0);
   const on = useMotionValue(0);
-  const sx = useSpring(x, { stiffness: 420, damping: 38, mass: 0.5 });
-  const sy = useSpring(y, { stiffness: 420, damping: 38, mass: 0.5 });
-  const scale = useSpring(on, { stiffness: 360, damping: 30, mass: 0.6 });
+  const down = useMotionValue(0);
+  const sx = useSpring(x, { stiffness: 560, damping: 42, mass: 0.45 });
+  const sy = useSpring(y, { stiffness: 560, damping: 42, mass: 0.45 });
+  const shown = useSpring(on, { stiffness: 380, damping: 32, mass: 0.6 });
+  const pressed = useSpring(down, { stiffness: 700, damping: 40 });
+  const scale = useTransform([shown, pressed], ([s, d]: number[]) => (0.6 + 0.4 * s) * (1 - 0.08 * d));
+  const opacity = useTransform(shown, (s) => Math.min(1, Math.max(0, s)));
   // the plate may sit inside a scaled stage: convert to its own px
   const at = (e: PointerEvent<HTMLElement>) => {
     const el = e.currentTarget;
@@ -260,8 +279,14 @@ function useCursor() {
     return [(e.clientX - r.left) * k, (e.clientY - r.top) * k];
   };
   return {
-    style: { x: sx, y: sy, scale } as MotionStyle,
+    style: { x: sx, y: sy, scale, opacity } as MotionStyle,
     handlers: {
+      onPointerDown(e: PointerEvent<HTMLElement>) {
+        if (e.pointerType === "mouse") down.set(1);
+      },
+      onPointerUp() {
+        down.set(0);
+      },
       onPointerEnter(e: PointerEvent<HTMLElement>) {
         if (e.pointerType !== "mouse") return;
         const [px, py] = at(e);
@@ -280,6 +305,7 @@ function useCursor() {
       },
       onPointerLeave() {
         on.set(0);
+        down.set(0);
       },
     },
   };
@@ -368,11 +394,12 @@ function Plate({
       {children}
 
       {cursor && (
+        // centred on the pointer with `translate` (Motion owns `transform` for x / y / scale)
         <motion.div
-          className="pointer-events-none absolute left-0 top-0 z-10 -ml-[66px] -mt-[66px] flex h-[132px] w-[132px] items-center justify-center gap-[6px] rounded-full bg-[#fffff9] font-['Satoshi',sans-serif] text-[19px] font-bold tracking-[-0.01em] text-[#030301]"
+          className="pointer-events-none absolute left-0 top-0 z-10 flex h-[60px] -translate-x-1/2 -translate-y-1/2 items-center gap-[10px] whitespace-nowrap rounded-full bg-[#fffff9] pl-[26px] pr-[22px] font-['Satoshi',sans-serif] text-[20px] font-bold tracking-[-0.01em] text-[#030301] shadow-[0_12px_32px_rgba(3,3,1,0.28)]"
           style={disc.style}
         >
-          View
+          View project
           <Arrow className="h-[20px] w-[20px]" />
         </motion.div>
       )}
@@ -499,9 +526,9 @@ function Progress({ s, thickness, className = "", style }: { s: P; thickness: nu
 
 const M = 96; // page margin
 const PLATE = { x: 448, y: 160, w: 1376, h: 764 };
-const TITLE_SIZE = 224;
-const TITLE_X = M - 12; // optical: the first glyph's side bearing
-const TITLE_BOTTOM = PLATE.y + PLATE.h - 6;
+const TITLE_INSET = 56; // the name's distance from the plate's left and bottom edges
+const TITLE_MAX = 168; // never larger than this, however short the names
+const TITLE_ROOM = PLATE.w * 0.66; // the longest name fills about two thirds of the plate
 const HEAD_SIZE = 132;
 const LABEL_SIZE = 40;
 const RAIL_Y = 966;
@@ -576,6 +603,7 @@ function WorkStage({ s }: { s: P }) {
   const active = useActive(s);
   const index = useChrome(s, 0);
   const rail = useChrome(s, 1);
+  const titleSize = useTitleSize(TITLE_ROOM, TITLE_MAX);
 
   return (
     <>
@@ -593,13 +621,6 @@ function WorkStage({ s }: { s: P }) {
           </ol>
         </motion.nav>
 
-        {/* the name, dim on the page: the plate covers it from its left edge on */}
-        <div className="absolute" style={{ left: TITLE_X, top: TITLE_BOTTOM }}>
-          {projects.map((pr, i) => (
-            <TitleLine key={pr.number} s={s} i={i} color={DIM} size={TITLE_SIZE} />
-          ))}
-        </div>
-
         <Plate
           s={s}
           strips={6}
@@ -609,10 +630,10 @@ function WorkStage({ s }: { s: P }) {
           sizes={`${Math.round(PLATE.w * scale)}px`}
           style={{ left: PLATE.x, top: PLATE.y, width: PLATE.w, height: PLATE.h }}
         >
-          {/* the same name in white, in the same place: only the part over the image shows */}
-          <div className="absolute" style={{ left: TITLE_X - PLATE.x, top: TITLE_BOTTOM - PLATE.y }}>
+          {/* the name, inside the image over its shade (the mask's foot sits ~0.18em under the baseline) */}
+          <div className="absolute" style={{ left: TITLE_INSET - titleSize * 0.05, bottom: TITLE_INSET - titleSize * 0.18 }}>
             {projects.map((pr, i) => (
-              <TitleLine key={pr.number} s={s} i={i} color={INK} size={TITLE_SIZE} />
+              <TitleLine key={pr.number} s={s} i={i} color={INK} size={titleSize} />
             ))}
           </div>
         </Plate>
@@ -683,12 +704,6 @@ function CompactHeading({ s, b, strong, weak }: { s: P; b: Box; strong: string; 
   );
 }
 
-/** A name sized to fit the plate: short names set large, the longest still fits on one line. */
-function FitTitle({ s, i, room, max }: { s: P; i: number; room: number; max: number }) {
-  const { width } = useGlyphs(projects[i].title, TRACK);
-  return <TitleLine s={s} i={i} color={INK} size={Math.floor(Math.min(max, room / width))} />;
-}
-
 function WorkCompact({ s }: { s: P }) {
   const { w: vw, sh } = useViewport();
   const b = compactBox(vw, sh);
@@ -696,6 +711,7 @@ function WorkCompact({ s }: { s: P }) {
   const count = useChrome(s, 0);
   const rail = useChrome(s, 1);
   const inset = b.land ? 14 : 16;
+  const titleSize = useTitleSize(b.w - inset * 2, Math.min(b.w * 0.21, b.h * 0.24));
 
   return (
     <>
@@ -723,7 +739,7 @@ function WorkCompact({ s }: { s: P }) {
         >
           <div className="absolute" style={{ left: inset - 3, bottom: inset - 6 }}>
             {projects.map((pr, i) => (
-              <FitTitle key={pr.number} s={s} i={i} room={b.w - inset * 2} max={Math.min(b.w * 0.21, b.h * 0.24)} />
+              <TitleLine key={pr.number} s={s} i={i} color={INK} size={titleSize} />
             ))}
           </div>
           {/* touch has no trailing disc: a fixed badge says the plate opens */}
