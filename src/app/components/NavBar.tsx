@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { scroller } from "../../lib/scroller";
 import { EASE_OUT } from "../../lib/motion";
-import { NAV_TARGETS, navAt, sectionEl, sectionY, toneAt, type NavId, type Tone } from "../../lib/sections";
+import { NAV_TARGETS, contactPlay, navAt, sectionEl, sectionY, toneAt, type NavId, type Tone } from "../../lib/sections";
 
 const LINKS: { id: NavId; label: string }[] = [
   { id: "index", label: "Home" },
@@ -52,19 +52,22 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
       setActive(navAt(y));
       setTone(toneAt(y, row));
       // tuck away for the final contact frame (it carries its own footer nav)
+      // (the final frame arrives on a timer, not the scroll: see `contactPlay`)
       // (below 768px the bar is just the logo and the menu button: it stays, so the menu is always reachable)
-      setHidden(y >= sectionY("contact", 0.42) && window.innerWidth >= 768);
+      setHidden(y >= sectionY("contact") - 1 && contactPlay.at >= 0.42 && window.innerWidth >= 768);
     };
     const onScroll = () => {
       if (!raf) raf = requestAnimationFrame(update);
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
+    window.addEventListener("portfolio:contact", onScroll);
     update();
     return () => {
       if (raf) cancelAnimationFrame(raf);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
+      window.removeEventListener("portfolio:contact", onScroll);
     };
   }, []);
 

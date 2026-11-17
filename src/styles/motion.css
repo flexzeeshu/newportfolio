@@ -78,6 +78,17 @@ button:focus-visible {
     transform-origin: left center;
   }
 }
+/* the same underline for display-size type (the socials): thin and close to the letters instead of 6% of the type size */
+/*
+ * The socials sit on line-height 1, so their box ends ~0.12em under the baseline, and the "g" of
+ * "Ig" hangs ~0.13em below that: a line at the box's foot cut straight through its tail. The line now
+ * runs just under the deepest descender — the same height under Ig, In and Be, unbroken under each.
+ */
+.draw-line.draw-line-thin::after {
+  bottom: -0.21em;
+  height: max(1.5px, 0.028em);
+}
+
 .draw-line:focus-visible::after {
   transform: scaleX(1);
   transform-origin: left center;

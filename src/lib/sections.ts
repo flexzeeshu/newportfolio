@@ -62,6 +62,17 @@ export const WHO = {
 const WHO_DARK_AT = WHO.flood[0] + (WHO.flood[1] - WHO.flood[0]) * 0.8;
 const whoBeat = (i: number) => WHO.para + i * WHO.step + WHO.paraBeat;
 
+/**
+ * Where Contact's timed transition is, in its authored progress. ContactSequence writes it on every
+ * frame of the play and fires "portfolio:contact" so the nav can re-read its tone and visibility.
+ */
+export const contactPlay = { at: 0 };
+export function setContactPlay(at: number) {
+  if (at === contactPlay.at) return;
+  contactPlay.at = at;
+  window.dispatchEvent(new Event("portfolio:contact"));
+}
+
 export const SECTIONS: Record<SectionId, Spec> = {
   hero: { screens: 2.5, snaps: [0], tone: () => "dark" },
   // title · portrait arrives · 4 paragraphs · closing frame
@@ -89,10 +100,11 @@ export const SECTIONS: Record<SectionId, Spec> = {
     tone: (p) => (p < 0.11 ? "light" : "dark"), // the curtain reaches the nav row at the end of its rise (0.12)
   },
   // intro over the photo · final frame
+  // the photo → card move is a 2 s timed play (see ContactSequence), so the scroll only has to trigger it
   contact: {
-    screens: 4.5,
+    screens: 2.5,
     snaps: [0, 1],
-    tone: (p) => (p < 0.2 ? "dark" : "light"),
+    tone: () => (contactPlay.at < 0.2 ? "dark" : "light"),
   },
 };
 
