@@ -108,8 +108,11 @@ function PhotoWindow({ s, compact }: { s: P; compact: boolean }) {
   const sy = useKeyed(s, k, (vw, vh) => [1, box(vw, vh).h / vh], easeSoft);
   const tx = useKeyed(s, k, (vw, vh) => [0, box(vw, vh).x + box(vw, vh).w / 2 - vw / 2], easeSoft);
   const ty = useKeyed(s, k, (vw, vh) => [0, box(vw, vh).y + box(vw, vh).h / 2 - vh / 2], easeSoft);
-  const counterX = useKeyed(s, k, (vw, vh) => [1, vw / box(vw, vh).w], easeSoft);
-  const counterY = useKeyed(s, k, (vw, vh) => [1, vh / box(vw, vh).h], easeSoft);
+  // exactly the inverse of the window's scale on every frame, so the photo inside is never stretched:
+  // eased separately from 1 → vw/w, the two only cancelled at the ends, and mid-move the photo went
+  // ~40% wider than it is tall and snapped back (the "glitch" in the shrink)
+  const counterX = useTransform(sx, (v) => 1 / v);
+  const counterY = useTransform(sy, (v) => 1 / v);
   // the intro's group shift (desktop only), in viewport px
   const shift = (vw: number, vh: number) => (compact ? 0 : GROUP_SHIFT * Math.min(vw / STAGE_W, vh / STAGE_H));
   const photoX = useKeyed(s, k, (vw, vh) => [shift(vw, vh), 0], easeSoft);
@@ -191,10 +194,11 @@ const INTRO_TOTAL = Math.max(INTRO_STAGGER + INTRO_LETTER, SLIDE_LAG + SLIDE_S);
 /*
  * Coming back from the final frame (the timed play rewinding), the words don't un-leave backwards:
  * the moment the rewind starts they are swapped, while hidden in their masks, from "gone through the
- * far side" to "not arrived yet", and once the photo is nearly full again they make the very same
- * entrance as the first time — same letters, same stagger, same speed.
+ * far side" to "not arrived yet", and once the photo is completely full again they make the very same
+ * entrance as the first time — same letters, same stagger, same speed. (They used to start while the
+ * photo was still visibly growing back, so the words landed on a half-sized picture.)
  */
-const REPLAY_AT = 0.2; // authored progress (photo nearly full again) where the words come back in
+const REPLAY_AT = SHRINK[0]; // authored progress where the photo is back to full screen: the words come back in
 
 function useIntroClock(s: P, leaveOn: P) {
   const clock = useMotionValue(0);
@@ -249,11 +253,15 @@ function IntroLetter({ s, clock, leaveOn, i, n, kern, from, children }: { s: P; 
   const o = 0.07 + t * 0.07; // departure, on the scroll
   const d = from === "top" ? -1 : 1;
   const y = useTransform([clock, s, leaveOn], ([c, v, on]: number[]) => {
+    // On the final frame the words are always gone, whatever state the rewind bookkeeping is in (v ≥ 0.3
+    // is past every letter's departure). This has to return outright: at the start of a rewind the clock
+    // is already back at "not arrived" (+112%) while this frame counts them as "left" (−112%), and the
+    // two used to add up to 0 — the words sat fully visible on the small photo until it grew back.
+    if (v >= 0.3) return `${-d * 112}%`;
     const p = Math.min(1, Math.max(0, (c - t * INTRO_STAGGER) / INTRO_LETTER));
     const arrive = (1 - easeOut(p)) * d * 112;
     const q = Math.min(1, Math.max(0, (v - o) / 0.13));
-    // on the final frame the words are always gone, whatever state the rewind bookkeeping is in (v ≥ 0.3 is past every letter's departure)
-    const leave = (v >= 0.3 ? 1 : on * easeSoft(q)) * -d * 112;
+    const leave = on * easeSoft(q) * -d * 112;
     return `${arrive + leave}%`;
   });
   return (
@@ -596,9 +604,12 @@ function ContactCompact({ s, leaveOn }: { s: P; leaveOn: P }) {
  * little scroll into the pinned section starts it and it always takes PLAY_S seconds, however fast
  * or slow the page is scrolled. Scrolling back to the top of the section plays it in reverse, a
  * little quicker. The slide-in over "Selected Work" (scene < 0) is still tied to the scroll.
+ *
+ * At 0.9 s the photo crossed the screen into its card in under half a second, which read as a jump;
+ * at 1.9 s it dragged. 1.35 s gives the shrink about 0.7 s.
  */
-const PLAY_S = 0.9;
-const REWIND_S = 0.75;
+const PLAY_S = 1.35;
+const REWIND_S = 1.05;
 const FROM = 0.07;
 const TO = 0.7;
 const ON = 0.08; // pinned progress that starts the play (~1/8 of a screen)
