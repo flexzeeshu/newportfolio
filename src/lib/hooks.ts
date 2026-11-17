@@ -27,10 +27,27 @@ export function stageHeight() {
   return probe.offsetHeight || window.innerHeight;
 }
 
+/**
+ * The *small* viewport height (URL bar showing): what is guaranteed visible.
+ * Layouts computed in px (not CSS `svh`) read this so nothing lands under the
+ * browser chrome on phones. Equals `stageHeight()` on desktop.
+ */
+let smallProbe: HTMLDivElement | null = null;
+export function smallHeight() {
+  if (typeof document === "undefined") return STAGE_H;
+  if (!smallProbe) {
+    smallProbe = document.createElement("div");
+    smallProbe.setAttribute("aria-hidden", "true");
+    smallProbe.style.cssText = "position:absolute;top:0;left:0;width:0;height:100svh;visibility:hidden;pointer-events:none";
+    document.body.appendChild(smallProbe);
+  }
+  return smallProbe.offsetHeight || stageHeight();
+}
+
 function read() {
-  if (typeof window === "undefined") return { w: STAGE_W, h: STAGE_H };
+  if (typeof window === "undefined") return { w: STAGE_W, h: STAGE_H, sh: STAGE_H };
   // clientWidth excludes the desktop scrollbar, so stages never overhang it
-  return { w: document.documentElement.clientWidth || window.innerWidth, h: stageHeight() };
+  return { w: document.documentElement.clientWidth || window.innerWidth, h: stageHeight(), sh: smallHeight() };
 }
 
 /**
@@ -45,7 +62,7 @@ export function useViewport() {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         const next = read();
-        setVp((p) => (p.w === next.w && p.h === next.h ? p : next));
+        setVp((p) => (p.w === next.w && p.h === next.h && p.sh === next.sh ? p : next));
       });
     };
     window.addEventListener("resize", onResize);
@@ -65,12 +82,14 @@ export function useStageScale() {
 
 /**
  * Fluid "compact" layouts instead of the 16:9 stage when the stage would be
- * too small to read: narrow screens, portrait screens, and short landscape
- * phones (where a letterboxed stage shrinks body copy to ~14px).
+ * too small to read: narrow screens, portrait screens, short landscape
+ * phones, and any screen where the letterboxed stage drops below 0.6 scale
+ * (4:3 tablets in landscape, small laptop windows), where its smallest copy
+ * would shrink to ~10px.
  */
 export function useIsCompact() {
   const { w, h } = useViewport();
-  return w < 900 || h < 520 || w / h < 0.85;
+  return w < 900 || h < 520 || w / h < 0.85 || Math.min(w / STAGE_W, h / STAGE_H) < 0.6;
 }
 
 export type SectionTimeline = {
