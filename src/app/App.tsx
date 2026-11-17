@@ -3,8 +3,7 @@ import { ReactLenis, useLenis } from "lenis/react";
 import { AnimatePresence } from "motion/react";
 import { NavBar } from "./components/NavBar";
 import { HeroSequence } from "./components/HeroSequence";
-import { WhoSequence } from "./components/WhoSequence";
-import { ExpertiseSequence } from "./components/ExpertiseSequence";
+import { AboutSequence } from "./components/AboutSequence";
 import { StatementSequence } from "./components/StatementSequence";
 import { WorkSequence } from "./components/WorkSequence";
 import { ContactSequence } from "./components/ContactSequence";
@@ -145,8 +144,7 @@ export default function App() {
           <main className="relative min-h-screen bg-[#030301] selection:bg-white selection:text-black">
             <NavBar ready={released} />
             <HeroSequence play={released} />
-            <WhoSequence />
-            <ExpertiseSequence />
+            <AboutSequence />
             <StatementSequence />
             <WorkSequence />
             <ContactSequence />

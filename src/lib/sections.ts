@@ -13,7 +13,7 @@ import { stageHeight } from "./hooks";
  * sticky stage is held), the same value its timeline is authored in.
  * ════════════════════════════════════════════════════════════════════ */
 
-export type SectionId = "hero" | "about" | "expertise" | "statement" | "work" | "contact";
+export type SectionId = "hero" | "about" | "statement" | "work" | "contact";
 /** Tone of the background under the nav: "light" → nav draws dark ink. */
 export type Tone = "light" | "dark";
 
@@ -25,7 +25,7 @@ type Spec = {
   tone: (p: number) => Tone;
 };
 
-export const ORDER: SectionId[] = ["hero", "about", "expertise", "statement", "work", "contact"];
+export const ORDER: SectionId[] = ["hero", "about", "statement", "work", "contact"];
 
 /**
  * Who I am is authored in *screens of scroll* (1 = one viewport of wheel
@@ -63,6 +63,84 @@ const WHO_DARK_AT = WHO.flood[0] + (WHO.flood[1] - WHO.flood[0]) * 0.8;
 const whoBeat = (i: number) => WHO.para + i * WHO.step + WHO.paraBeat;
 
 /**
+ * "The stuff I'm good at" plays in the SAME pinned stage, straight after Who's
+ * closing frame, so the portrait can travel into its headline with no seam
+ * (two sticky stages can't hand an element across without a jump).
+ *
+ * The hand-off itself is not scrubbed: a little scroll past the closing frame
+ * starts it and it plays through on its own clock (REVEAL, below), like the
+ * reference prototype, so there is never a stretch where the page waits for
+ * more scrolling. Afterwards the scroll only steps through the skills.
+ *
+ * In screens of scroll after the closing frame (0 = closing frame):
+ *   0.1   the hand-off + reveal plays (back above 0.05 it rewinds)
+ *   1.0   resting beat: label, list, "Product design" and its image
+ *   1.8 … one beat per remaining skill
+ */
+export const EXP = {
+  on: 0.1,
+  off: 0.05,
+  /** scrolled this far back into Who while a rewind is still running: it snaps home */
+  home: -0.25,
+  rest: 1.0,
+  /** skill k + 1 becomes active over [beats[k], beats[k] + step] (skill 0 arrives active, with the reveal) */
+  beats: [1.8, 2.95, 4.1],
+  step: 0.65,
+  end: 5.25,
+};
+
+/**
+ * The timed hand-off, in seconds:
+ *
+ *   0     the closing sentence leaves; the dark page closes in on the portrait,
+ *         sides first, then top and bottom: a dark card on a light page
+ *   0.15  the card drifts to the gap between "I'm" and "good"
+ *   0.7   the two halves slide in from the sides and hug the card while it
+ *         shrinks into the gap; the words close up behind it
+ *   1.65  the page turns black: a curtain rises, the headline inverts at its edge
+ *   2.2   the headline shrinks into the list's label (blurred while it moves)
+ *   2.6   the skills rise, "Product design" steps forward
+ *   3.0   the image rises from below, then its one-liner
+ */
+export const REVEAL = {
+  out: [0, 0.3] as [number, number],
+  sidesIn: [0, 0.6] as [number, number],
+  endsIn: [0.15, 0.75] as [number, number],
+  drift: [0.15, 0.95] as [number, number],
+  words: [0.7, 1.3] as [number, number],
+  sink: [0.75, 1.5] as [number, number],
+  curtain: [1.65, 2.05] as [number, number],
+  shrink: [2.2, 2.75] as [number, number],
+  list: [2.6, 3.05] as [number, number],
+  first: [2.75, 3.1] as [number, number],
+  image: [3.0, 3.7] as [number, number],
+  copy: [3.4, 3.8] as [number, number],
+  total: 3.8,
+  rewind: 1.8, // × speed going back
+};
+
+/** Seconds into the hand-off. ExpertiseSequence writes it every frame of the play and fires "portfolio:expertise" so the nav re-reads its tone. */
+export const expertisePlay = { at: 0 };
+export function setExpertisePlay(at: number) {
+  if (at === expertisePlay.at) return;
+  expertisePlay.at = at;
+  window.dispatchEvent(new Event("portfolio:expertise"));
+}
+export const ABOUT_RANGE = WHO_RANGE + EXP.end;
+/** Who's own progress (0 → 1, the closing frame) from the shared pinned progress */
+export const whoProgress = (p: number) => Math.min(1, (p * ABOUT_RANGE) / WHO_RANGE);
+/** Screens past Who's closing frame (negative before it) from the shared pinned progress */
+export const expScreens = (p: number) => p * ABOUT_RANGE - WHO_RANGE;
+const fromWho = (p: number) => (p * WHO_RANGE) / ABOUT_RANGE;
+const fromExp = (e: number) => (WHO_RANGE + e) / ABOUT_RANGE;
+
+// nav ink: light page from when the dark page's sides have cleared the logo and the links
+// (the sides close in first), until the curtain reaches the nav row
+const REVEAL_LIGHT_AT = 0.37; // measured: 0.31–0.36 s from ultrawide to 16:10
+const REVEAL_DARK_AT = REVEAL.curtain[0] + (REVEAL.curtain[1] - REVEAL.curtain[0]) * 0.9;
+const expBeat = (k: number) => EXP.beats[k] + EXP.step + 0.2;
+
+/**
  * Where Contact's timed transition is, in its authored progress. ContactSequence writes it on every
  * frame of the play and fires "portfolio:contact" so the nav can re-read its tone and visibility.
  */
@@ -75,17 +153,21 @@ export function setContactPlay(at: number) {
 
 export const SECTIONS: Record<SectionId, Spec> = {
   hero: { screens: 2.5, snaps: [0], tone: () => "dark" },
-  // title · portrait arrives · 4 paragraphs · closing frame
+  // Who I am: title · portrait arrives · 4 paragraphs · closing frame
+  // then the stuff I'm good at: headline · one beat per skill
   about: {
-    screens: WHO_RANGE + 1,
-    snaps: [0, WHO.card, whoBeat(0), whoBeat(1), whoBeat(2), whoBeat(3), 1],
-    tone: (p) => (p < WHO_DARK_AT ? "light" : "dark"),
-  },
-  // headline · one beat per skill
-  expertise: {
-    screens: 7.5,
-    snaps: [0, 0.32, 0.545, 0.725, 0.92],
-    tone: (p) => (p < 0.13 ? "light" : "dark"), // the curtain reaches the nav row at the end of its rise (0.14)
+    screens: ABOUT_RANGE + 1,
+    snaps: [
+      ...[0, WHO.card, whoBeat(0), whoBeat(1), whoBeat(2), whoBeat(3), 1].map(fromWho),
+      ...[EXP.rest, expBeat(0), expBeat(1), expBeat(2)].map(fromExp),
+    ],
+    tone: (p) => {
+      const e = expScreens(p);
+      const t = expertisePlay.at;
+      // a rewind still running just above the closing frame keeps drawing the hand-off
+      if (e < 0 && t <= 0) return whoProgress(p) < WHO_DARK_AT ? "light" : "dark";
+      return t >= REVEAL_LIGHT_AT && t < REVEAL_DARK_AT ? "light" : "dark";
+    },
   },
   // one sentence crossing a light page: start · two rests on the way · the full stop
   statement: {
@@ -111,7 +193,7 @@ export const SECTIONS: Record<SectionId, Spec> = {
 /** Where each nav item lands: the first frame that says what the section is. */
 export const NAV_TARGETS = {
   index: ["hero", 0],
-  about: ["about", whoBeat(0)],
+  about: ["about", fromWho(whoBeat(0))],
   work: ["work", 0.235],
   contact: ["contact", 1],
 } as const satisfies Record<string, readonly [SectionId, number]>;

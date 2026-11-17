@@ -1,9 +1,9 @@
 import { motion, useTransform, type MotionValue } from "motion/react";
 import type { CSSProperties } from "react";
-import { useViewport, useIsCompact, STAGE_W, STAGE_H, type SectionTimeline } from "../../lib/hooks";
+import { useViewport, STAGE_W, STAGE_H } from "../../lib/hooks";
 import { useKeyed, useGlide, useScrub, usePromote, easeSoft } from "../../lib/motion";
 import { WHO } from "../../lib/sections";
-import { Section, StageCanvas } from "./Stage";
+import { StageCanvas } from "./Stage";
 import imgPortrait from "../../assets/about-portrait.webp";
 
 /* ════════════════════════════════════════════════════════════════════
@@ -37,8 +37,8 @@ import imgPortrait from "../../assets/about-portrait.webp";
  * Every value is a transform or an opacity.
  * ════════════════════════════════════════════════════════════════════ */
 
-const RATIO = 748 / 1024; // portrait panel w/h (the 1122×1402 photo is a touch wider: its sides are cropped, never its height)
-const INK = "#010101"; // the photo's own backdrop (sampled: 1,1,1), so the panel has no outline on the flooded page
+export const RATIO = 748 / 1024; // portrait panel w/h (the 1122×1402 photo is a touch wider: its sides are cropped, never its height)
+export const INK = "#010101"; // the photo's own backdrop (sampled: 1,1,1), so the panel has no outline on the flooded page
 
 /*
  * The backdrop already matches the page, but the shirt and shoulders (a few
@@ -49,7 +49,7 @@ const INK = "#010101"; // the photo's own backdrop (sampled: 1,1,1), so the pane
 const EDGE_FADE = `linear-gradient(to top, ${INK} 0%, rgba(1,1,1,0) 15%), linear-gradient(to right, ${INK} 0%, rgba(1,1,1,0) 7%, rgba(1,1,1,0) 93%, ${INK} 100%)`;
 
 /** The portrait, filling the (clipping) box it is placed in. */
-function Portrait() {
+export function Portrait() {
   return (
     <>
       <img src={imgPortrait} alt="Portrait of Muhammad Zeeshan Arshad" width={1122} height={1402} className="h-full w-full object-cover" draggable={false} decoding="async" />
@@ -74,7 +74,7 @@ const BOX_KEYS = [0, RISE[0], RISE[1], OPEN[0], OPEN[1], GLIDE[0], GLIDE[1], WHO
 const BOX_AT = [0, 0, 1, 1, 2, 2, 3, 4, 5];
 
 type P = MotionValue<number>;
-type Box = { x: number; y: number; w: number };
+export type Box = { x: number; y: number; w: number };
 
 /** Moves a `baseW`-wide portrait through `boxes` with translate + scale (origin top-left). */
 function usePortraitBox(p: P, boxes: (vw: number, vh: number) => Box[], baseW: (vw: number, vh: number) => number) {
@@ -111,16 +111,52 @@ function Para({ p, i, className }: { p: P; i: number; className: string }) {
   );
 }
 
+type Fade = { opacity: MotionValue<number>; y: MotionValue<number> };
+
 /** The closing sentence, beside the portrait once it has settled. */
-function Closing({ p, className, textClass, style }: { p: P; className: string; textClass: string; style?: CSSProperties }) {
-  const opacity = useGlide(p, WHO.closeText, [0, 1]);
-  const y = useGlide(p, WHO.closeText, [28, 0]);
+function Closing({ fade, className, textClass, style }: { fade: Fade; className: string; textClass: string; style?: CSSProperties }) {
   return (
     <div className={`pointer-events-none ${className}`} style={style}>
-      <motion.p className={textClass} style={{ opacity, y }}>
+      <motion.p className={textClass} style={fade}>
         I Design products and brands that feel clear, human, and <span className="font-bold">hard to forget.</span>
       </motion.p>
     </div>
+  );
+}
+
+function useClosingIn(p: P): Fade {
+  return { opacity: useGlide(p, WHO.closeText, [0, 1]), y: useGlide(p, WHO.closeText, [28, 0]) };
+}
+
+/*
+ * The closing frame is also the first frame of "The stuff I'm good at", which
+ * draws an exact copy of it (portrait, sentence, dark page) and takes it from
+ * there. These are the pieces both use, so the two can never drift apart.
+ */
+
+/** Closing sentence on the 1920×1080 stage (place inside a StageCanvas). */
+export function DeskClosing({ fade }: { fade: Fade }) {
+  return (
+    <Closing
+      fade={fade}
+      className="absolute inset-0 flex items-center"
+      textClass="ml-[1046px] max-w-[500px] font-['Satoshi',sans-serif] text-[48px] leading-[1.2] text-[#fffff9] text-pretty"
+    />
+  );
+}
+
+/** Closing sentence in the compact layouts: under the portrait, or beside it on landscape. */
+export function CompactClosing({ fade }: { fade: Fade }) {
+  const { w: vw, h: vh } = useViewport();
+  const geo = compactGeom(vw, vh);
+  const pad = "px-[max(clamp(22px,7vw,64px),env(safe-area-inset-left))]";
+  return (
+    <Closing
+      fade={fade}
+      style={compactTextCol(geo, vw)}
+      className={`absolute top-0 z-40 flex h-[100svh] flex-col text-[#fffff9] ${geo.land ? "justify-center pr-[max(5vw,env(safe-area-inset-right))]" : `justify-end pb-[calc(9svh+env(safe-area-inset-bottom))] ${pad}`}`}
+      textClass="max-w-[26ch] font-['Satoshi',sans-serif] text-[clamp(21px,min(6vw,3.4svh),38px)] leading-[1.2] tracking-tight text-pretty"
+    />
   );
 }
 
@@ -128,7 +164,7 @@ function Closing({ p, className, textClass, style }: { p: P; className: string; 
 
 const PH = 1080; // panel = one stage-height tall ≈ the photo's native size
 const PW = PH * RATIO;
-const DESK: Box[] = [
+export const DESK: Box[] = [
   { x: (1920 - 342) / 2, y: 1080, w: 342 }, // below the stage
   { x: (1920 - 342) / 2, y: 528, w: 342 }, // card under the title
   { x: (1920 - 508) / 2, y: (1080 - 508 / RATIO) / 2, w: 508 }, // grown, centred
@@ -161,6 +197,7 @@ function WhoStage({ p }: { p: P }) {
   const bleed = useKeyed(p, BLEED, (vw, vh) => [1, deskCover(vw, vh)], easeSoft);
   const bleedOn = useTransform(p, (v) => (v >= BLEED[0] ? 1 : 0));
   const bleedPromote = usePromote(p, BLEED[0] - 0.03, BLEED[1] + 0.01);
+  const closing = useClosingIn(p);
 
   const title =
     "absolute left-0 top-0 whitespace-nowrap font-['Satoshi',sans-serif] text-[142.01px] font-black capitalize leading-[1.1] tracking-[-0.02em]";
@@ -194,11 +231,7 @@ function WhoStage({ p }: { p: P }) {
         ))}
       </div>
 
-      <Closing
-        p={p}
-        className="absolute inset-0 flex items-center"
-        textClass="ml-[1046px] max-w-[500px] font-['Satoshi',sans-serif] text-[48px] leading-[1.2] text-[#fffff9] text-pretty"
-      />
+      <DeskClosing fade={closing} />
     </StageCanvas>
   );
 }
@@ -206,7 +239,7 @@ function WhoStage({ p }: { p: P }) {
 /* ───────────────────────── Compact: phones, portrait tablets, short landscape ───────────────────────── */
 
 /** All compact geometry from the viewport; landscape phones get a side-by-side layout. */
-function compactGeom(vw: number, vh: number) {
+export function compactGeom(vw: number, vh: number) {
   const land = vw / vh >= 1;
   const smW = Math.min(vw * 0.56, vh * (land ? 0.3 : 0.4) * RATIO);
   const mdW = Math.min(vw * 0.8, vh * 0.6 * RATIO);
@@ -227,6 +260,11 @@ function compactGeom(vw: number, vh: number) {
     fin,
   ];
   return { land, boxes, panelW, panelH };
+}
+
+/** The text column: the full width on portrait screens, right of the panel on landscape. */
+function compactTextCol(geo: ReturnType<typeof compactGeom>, vw: number) {
+  return geo.land ? { left: geo.boxes[3].x + geo.panelW + vw * 0.05, right: 0 } : { left: 0, right: 0 };
 }
 
 function compactCover(vw: number, vh: number) {
@@ -256,11 +294,10 @@ function WhoCompact({ p }: { p: P }) {
   const bleed = useKeyed(p, BLEED, (w, h) => [1, compactCover(w, h)], easeSoft);
   const bleedOn = useTransform(p, (v) => (v >= BLEED[0] ? 1 : 0));
   const bleedPromote = usePromote(p, BLEED[0] - 0.03, BLEED[1] + 0.01);
+  const closing = useClosingIn(p);
 
   const pad = "px-[max(clamp(22px,7vw,64px),env(safe-area-inset-left))]";
-  const textCol = geo.land
-    ? { left: geo.boxes[3].x + geo.panelW + vw * 0.05, right: 0 }
-    : { left: 0, right: 0 };
+  const textCol = compactTextCol(geo, vw);
 
   return (
     <>
@@ -306,23 +343,16 @@ function WhoCompact({ p }: { p: P }) {
         </div>
       </div>
 
-      <Closing
-        p={p}
-        style={textCol}
-        className={`absolute top-0 z-40 flex h-[100svh] flex-col text-[#fffff9] ${geo.land ? "justify-center pr-[max(5vw,env(safe-area-inset-right))]" : `justify-end pb-[calc(9svh+env(safe-area-inset-bottom))] ${pad}`}`}
-        textClass="max-w-[26ch] font-['Satoshi',sans-serif] text-[clamp(21px,min(6vw,3.4svh),38px)] leading-[1.2] tracking-tight text-pretty"
-      />
+      <CompactClosing fade={closing} />
     </>
   );
 }
 
-export function WhoSequence() {
-  const compact = useIsCompact();
-  return (
-    <Section id="about" className="bg-[#f9f9f9]">
-      {(t: SectionTimeline) => (
-        <div className="absolute inset-0 bg-[#f9f9f9]">{compact ? <WhoCompact p={t.progress} /> : <WhoStage p={t.progress} />}</div>
-      )}
-    </Section>
-  );
+/**
+ * Who I am, driven by its own progress (0 → 1 ends on the closing frame).
+ * It has no section of its own: it shares one pinned stage with "The stuff
+ * I'm good at" (see AboutSequence).
+ */
+export function WhoScene({ p, compact }: { p: P; compact: boolean }) {
+  return compact ? <WhoCompact p={p} /> : <WhoStage p={p} />;
 }
