@@ -4,14 +4,14 @@ import { useViewport, useIsCompact, STAGE_W, STAGE_H, type SectionTimeline } fro
 import { useKeyed, useGlide, useScrub, usePromote, easeSoft } from "../../lib/motion";
 import { WHO } from "../../lib/sections";
 import { Section, StageCanvas } from "./Stage";
-import imgPortrait from "/frame76.webp";
+import imgPortrait from "../../assets/about-portrait.webp";
 
 /* ════════════════════════════════════════════════════════════════════
  * WHO I AM
  *
- * The portrait is only 748×1024, so it is never blown up to full bleed.
+ * The portrait is only 1122×1402, so it is never blown up to full bleed.
  * Instead the page goes dark *out of the photo*: its backdrop is near-black
- * (#070707), so a #070707 field that grows from behind the card reads as
+ * (#010101), so a #010101 field that grows from behind the card reads as
  * the picture's own darkness flooding the page. The photo itself tops out
  * at roughly its native resolution (one stage-height tall), then drifts.
  *
@@ -37,14 +37,32 @@ import imgPortrait from "/frame76.webp";
  * Every value is a transform or an opacity.
  * ════════════════════════════════════════════════════════════════════ */
 
-const RATIO = 748 / 1024; // portrait w/h
-const INK = "#070707"; // the photo's own backdrop
+const RATIO = 748 / 1024; // portrait panel w/h (the 1122×1402 photo is a touch wider: its sides are cropped, never its height)
+const INK = "#010101"; // the photo's own backdrop (sampled: 1,1,1), so the panel has no outline on the flooded page
+
+/*
+ * The backdrop already matches the page, but the shirt and shoulders (a few
+ * levels lighter) run off the bottom and the lower sides of the panel, where
+ * they would end in a hard cut. They are faded into the page over the last
+ * stretch instead; the face and everything near it is untouched.
+ */
+const EDGE_FADE = `linear-gradient(to top, ${INK} 0%, rgba(1,1,1,0) 15%), linear-gradient(to right, ${INK} 0%, rgba(1,1,1,0) 7%, rgba(1,1,1,0) 93%, ${INK} 100%)`;
+
+/** The portrait, filling the (clipping) box it is placed in. */
+function Portrait() {
+  return (
+    <>
+      <img src={imgPortrait} alt="Portrait of Muhammad Zeeshan Arshad" width={1122} height={1402} className="h-full w-full object-cover" draggable={false} decoding="async" />
+      <div aria-hidden className="absolute inset-0" style={{ background: EDGE_FADE }} />
+    </>
+  );
+}
 
 const { rise: RISE, open: OPEN, flood: BLEED, glide: GLIDE } = WHO;
 const FADE_IN = [RISE[0], RISE[0] + (RISE[1] - RISE[0]) * 0.4]; // portrait fades in over the first part of its rise
 
 const PARAS = [
-  "I'm Muhammad Usama a Google-Certified UX Designer with 4+ years of experience designing products, brands, and digital experiences that feel clear, useful, and actually human.",
+  "I'm Muhammad Zeeshan Arshad a Google-Certified UX Designer with 4+ years of experience designing products, brands, and digital experiences that feel clear, useful, and actually human.",
   "Making complicated things feel ridiculously simple through thoughtful UX, product strategy, and visual systems built to reduce friction and create real impact.",
   "Blending UX, product thinking, visual identity, and growth-focused design into experiences people instantly understand and actually remember.",
   "Good design isn't decoration — it's direction, shaping how people feel, interact, trust, and connect with a product from the very first click.",
@@ -132,8 +150,11 @@ function WhoStage({ p }: { p: P }) {
   const promote = usePromote(p, 0.02, 1);
 
   const titleY = useGlide(p, RISE, [462, 262]);
-  const whoX = useGlide(p, OPEN, [611.98, -560]);
-  const iamX = useGlide(p, OPEN, [940.12, 2100]);
+  // the two words leave past the screen edges, not just the stage's: on a screen wider than 16:9
+  // (ultrawide) the stage has room either side, and a fixed distance left them parked in view there
+  const side = (vw: number, vh: number) => Math.max(0, (vw / Math.min(vw / STAGE_W, vh / STAGE_H) - STAGE_W) / 2);
+  const whoX = useKeyed(p, OPEN, (vw, vh) => [611.98, -560 - side(vw, vh)], easeSoft);
+  const iamX = useKeyed(p, OPEN, (vw, vh) => [940.12, 2100 + side(vw, vh)], easeSoft);
   const portraitOpacity = useScrub(p, FADE_IN, [0, 1]);
 
   const g = DESK[2];
@@ -164,7 +185,7 @@ function WhoStage({ p }: { p: P }) {
         className="absolute left-0 top-0 overflow-hidden"
         style={{ width: PW, height: PH, ...box, opacity: portraitOpacity, transformOrigin: "0 0", willChange: promote }}
       >
-        <img src={imgPortrait} alt="Portrait of Muhammad Usama" width={748} height={1024} className="h-full w-full object-cover" draggable={false} decoding="async" />
+        <Portrait />
       </motion.div>
 
       <div className="absolute left-[1100px] top-1/2 grid w-[700px] -translate-y-1/2">
@@ -265,7 +286,7 @@ function WhoCompact({ p }: { p: P }) {
         className="absolute left-0 top-0 z-10 overflow-hidden"
         style={{ width: geo.panelW, height: geo.panelH, ...box, opacity: portraitOpacity, transformOrigin: "0 0", willChange: promote }}
       >
-        <img src={imgPortrait} alt="Portrait of Muhammad Usama" width={748} height={1024} className="h-full w-full object-cover" draggable={false} decoding="async" />
+        <Portrait />
       </motion.div>
 
       {/* paragraphs: under the photo on portrait screens, beside it on landscape */}
