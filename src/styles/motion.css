@@ -106,6 +106,74 @@ button:focus-visible {
 }
 
 /*
+ * The flow mark (NavBar): one play of `.is-playing` runs the journey in three beats.
+ *   tap     the dot presses in and a ring ripples off it (touch feedback)
+ *   flow    a short gap — the signal — runs the path from the dot to the arrow (a dash in the mask)
+ *   arrive  the arrow nudges forward and settles; its animationend clears `.is-playing`
+ * At rest none of it shows: the signal's dash waits before the path's start, the ring is invisible.
+ */
+.flow-logo .flow-signal {
+  visibility: hidden;
+  stroke-dasharray: 12 400;
+  stroke-dashoffset: 12;
+}
+.flow-logo .flow-ripple {
+  opacity: 0;
+}
+.flow-logo .flow-ripple,
+.flow-logo .flow-dot,
+.flow-logo .flow-arrow {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.flow-logo.is-playing .flow-dot {
+  animation: flow-tap 420ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.flow-logo.is-playing .flow-ripple {
+  animation: flow-ripple 560ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.flow-logo.is-playing .flow-signal {
+  visibility: visible;
+  animation: flow-signal 640ms cubic-bezier(0.65, 0, 0.35, 1) 120ms both;
+}
+.flow-logo.is-playing .flow-arrow {
+  animation: flow-arrive 360ms cubic-bezier(0.23, 1, 0.32, 1) 700ms both;
+}
+@keyframes flow-tap {
+  30% {
+    transform: scale(0.78);
+  }
+}
+@keyframes flow-ripple {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+@keyframes flow-signal {
+  from {
+    stroke-dashoffset: 12;
+  }
+  to {
+    stroke-dashoffset: -305;
+  }
+}
+@keyframes flow-arrive {
+  40% {
+    transform: translateX(7px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-logo.is-playing * {
+    animation: none;
+  }
+}
+
+/*
  * Nav labels: the current section is bold, the rest are a lighter weight. Changing weight changes a
  * word's width, which would nudge its neighbours on every section change — so the label reserves
  * the bold width with an invisible copy of itself (data-label), and the row never moves.

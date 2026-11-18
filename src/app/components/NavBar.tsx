@@ -131,6 +131,16 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
     if (!shown) setOpen(false);
   }, [shown]);
 
+  // The logo plays its journey once when the bar first arrives, then on every hover / focus / tap.
+  const [logoPlay, setLogoPlay] = useState(false);
+  const logoIntro = useRef(false);
+  useEffect(() => {
+    if (!shown || logoIntro.current) return;
+    logoIntro.current = true;
+    const t = setTimeout(() => setLogoPlay(true), 1100);
+    return () => clearTimeout(t);
+  }, [shown]);
+
   const pick = (id: NavId) => {
     setOpen(false);
     // let the menu start closing under the veil's dip, then jump
@@ -233,19 +243,39 @@ export function NavBar({ ready = true }: { ready?: boolean }) {
             type="button"
             aria-label="Back to top"
             onClick={() => go("index")}
+            onMouseEnter={() => setLogoPlay(true)}
+            onFocus={() => setLogoPlay(true)}
             className="nav-hit pointer-events-auto flex h-[clamp(26px,2.35vw,45px)] shrink-0 items-center rounded-sm transition-transform duration-200 ease-out hover:scale-[1.04] active:scale-95"
           >
-            <svg viewBox="0 0 89 45" fill="none" xmlns="http://www.w3.org/2000/svg" className="h-full w-auto">
-              <g clipPath="url(#nav_logo_clip)">
-                <path d="M88.5325 21.2003C88.65 32.9876 79.0757 42.7432 67.2884 42.8372C58.0634 42.9111 50.175 37.1517 47.0888 29.0282L55.6287 20.3641C55.6086 20.6462 55.5952 20.9383 55.5952 21.2271C55.5952 27.7689 61.0489 33.0379 67.6578 32.7323C73.5582 32.4603 78.347 27.6715 78.619 21.7712C78.9246 15.1622 73.6556 9.70846 67.1138 9.70846C65.4448 9.70846 63.8597 10.0611 62.4258 10.7025C60.2429 11.6764 58.8828 13.473 57.4019 15.3267C56.6396 16.2771 56.4515 16.66 55.1922 17.9864L46.3869 26.8521L42.3772 30.8887L37.8168 35.4794H37.8134C36.4299 37.1517 34.7944 38.6059 32.9642 39.7913C29.616 41.9573 25.6164 43.2167 21.3213 43.2167C9.54739 43.22 0 33.7566 0 22.0868C0 10.417 9.54739 0.950254 21.3246 0.950254C30.459 0.950254 38.25 6.64242 41.2858 14.6383L32.7493 23.5544L32.7325 22.4831V22.473C32.7425 22.2816 32.7493 22.0868 32.7493 21.892C32.7493 21.5932 32.7392 21.2976 32.7157 21.0055C32.2522 14.917 27.0571 10.1551 20.8041 10.3801C14.5511 10.6051 10.0007 15.4006 9.72537 21.3447C9.41978 27.9536 14.6888 33.4107 21.2306 33.4107C24.1556 33.4107 26.8287 32.3193 28.8605 30.5226C29.334 30.1029 29.7739 29.6461 30.1735 29.1525L32.7862 26.429L41.9843 16.8413C42.0649 17.1503 42.1388 17.4592 42.2026 17.7715L41.981 16.8447L50.1549 8.32824H50.1582L53.3351 5.01705L53.3418 5.01033C57.066 1.87712 61.8716 -0.00683594 67.1138 -0.00683594C78.8709 -0.00683594 88.4149 9.46667 88.5325 21.1935V21.2003Z" fill="currentColor" />
-                <path d="M43.0081 45H33.4741L33.4473 43.2638L42.8536 34.1462L43.0081 45Z" fill="currentColor" />
-                <path d="M44.7148 45H54.2522L54.2757 43.2638L44.8693 34.1462L44.7148 45Z" fill="currentColor" />
-              </g>
+            {/*
+             * The mark: a Z drawn as a user journey — the shape of a prototype connection. It starts at
+             * a touch point (the dot), runs the Z, lands on an arrow. Built on one module (stroke 14),
+             * one angle (30°: the arrow is equilateral, so its lower edge runs parallel to the diagonal),
+             * and aligned edges (dot and lower-left corner share the left edge; arrow tip and upper-right
+             * corner share the right). The dot and arrow are sized to weigh the same.
+             * Motion (see .flow-logo in motion.css): tap — the dot presses and ripples; flow — a signal
+             * runs the path; arrive — the arrow nudges forward.
+             */}
+            <svg
+              viewBox="0 0 126.58 100"
+              fill="currentColor"
+              aria-hidden
+              className={cn("flow-logo h-full w-auto overflow-visible", logoPlay && "is-playing")}
+              onAnimationEnd={(e) => e.animationName === "flow-arrive" && setLogoPlay(false)}
+            >
               <defs>
-                <clipPath id="nav_logo_clip">
-                  <rect width="88.5325" height="45" fill="white" />
-                </clipPath>
+                <mask id="flow_logo_signal" maskUnits="userSpaceOnUse" x="-10" y="-10" width="150" height="120">
+                  <rect x="-10" y="-10" width="150" height="120" fill="#fff" />
+                  <path className="flow-signal" d="M32 16H119.58L7 81H93.67" fill="none" stroke="#000" strokeWidth={20} strokeLinejoin="round" />
+                </mask>
               </defs>
+              <circle className="flow-ripple" cx="16" cy="16" r="16" fill="none" stroke="currentColor" strokeWidth={3} />
+              <path
+                mask="url(#flow_logo_signal)"
+                d="M30.39 9H119.58A7 7 0 0 1 123.08 22.06L33.12 74H94.17V88H7A7 7 0 0 1 3.5 74.94L93.46 23H30.39A16 16 0 1 1 30.39 9Z"
+              />
+              <circle className="flow-dot" cx="16" cy="16" r="16" />
+              <path className="flow-arrow" d="M93.67 62L126.58 81L93.67 100Z" />
             </svg>
           </button>
 
